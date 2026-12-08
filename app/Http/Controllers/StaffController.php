@@ -8,23 +8,14 @@ use Illuminate\Support\Facades\Hash;
 
 class StaffController extends Controller
 {
-
     public function index(Request $request)
     {
-        $tab = $request->query('tab', 'active');
-        if (! in_array($tab, ['active', 'deactivated'], true)) {
-            $tab = 'active';
-        }
-
-        $staff = User::where('role', 'cashier')
-            ->when($tab === 'active', fn ($q) => $q->where('is_active', true), fn ($q) => $q->where('is_active', false))
-            ->orderBy('name')
-            ->get();
-
+        $staff = User::where('role', 'cashier')->where('is_active', true)->orderBy('name')->get();
+        $archivedStaff = User::where('role', 'cashier')->where('is_active', false)->orderBy('name')->get();
         $activeCount = User::where('role', 'cashier')->where('is_active', true)->count();
         $deactivatedCount = User::where('role', 'cashier')->where('is_active', false)->count();
 
-        return view('staff.index', compact('staff', 'activeCount', 'deactivatedCount', 'tab'));
+        return view('staff.index', compact('staff', 'archivedStaff', 'activeCount', 'deactivatedCount'));
     }
 
     public function store(Request $request)

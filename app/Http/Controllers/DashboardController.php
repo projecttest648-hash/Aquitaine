@@ -21,6 +21,13 @@ class DashboardController extends Controller
         $todaySales = (int) $todaySalesQuery->sum('total');
         $todayTransactions = (int) $todaySalesQuery->count();
 
+        $monthStart = Carbon::now($tz)->startOfMonth();
+        $nextMonthStart = $monthStart->copy()->addMonth();
+        $monthlySalesQuery = Sale::where('created_at', '>=', $monthStart->copy()->utc())
+            ->where('created_at', '<', $nextMonthStart->copy()->utc());
+        $monthlyRevenue = (int) $monthlySalesQuery->sum('total');
+        $monthlyTransactions = (int) $monthlySalesQuery->count();
+
         $todayItems = SaleItem::whereHas('sale', function ($q) use ($todayStart, $todayEnd) {
             $q->whereBetween('created_at', [$todayStart->copy()->utc(), $todayEnd->copy()->utc()]);
         })->with(['product', 'sale'])->get();
@@ -40,6 +47,7 @@ class DashboardController extends Controller
         $productCount = Product::active()->count();
 
         $lowStockQuery = Product::active()
+            ->with('category')
             ->whereColumn('stock', '<=', 'reorder_point')
             ->orderBy('stock', 'asc');
         $lowStockCount = (clone $lowStockQuery)->count();
@@ -56,38 +64,27 @@ class DashboardController extends Controller
 
         $recentSales = Sale::withCount('items')->latest()->limit(6)->get();
 
-        $monthInput = $request->query('month', Carbon::now($tz)->format('Y-m'));
-        try {
-            $monthStart = Carbon::createFromFormat('Y-m', $monthInput, $tz)->startOfMonth();
-        } catch (\Throwable $e) {
-            $monthStart = Carbon::now($tz)->startOfMonth();
-            $monthInput = $monthStart->format('Y-m');
-        }
-        $monthEnd = $monthStart->copy()->endOfMonth();
-
         $trendLabels = [];
         $trendValues = [];
-        $trendTotal = 0;
-        $salesInRange = Sale::whereBetween('created_at', [$monthStart->copy()->utc(), $monthEnd->copy()->utc()])->get();
+        $salesInRange = Sale::where('created_at', '>=', $monthStart->copy()->utc())
+            ->where('created_at', '<', $nextMonthStart->copy()->utc())
+            ->get();
         $byDay = $salesInRange->groupBy(function ($sale) use ($tz) {
             return $sale->created_at->copy()->setTimezone($tz)->toDateString();
         });
         $cursor = $monthStart->copy();
-        while ($cursor->lte($monthEnd)) {
+        while ($cursor->lt($nextMonthStart)) {
             $key = $cursor->toDateString();
             $dayTotal = isset($byDay[$key]) ? (int) $byDay[$key]->sum('total') : 0;
             $trendLabels[] = $cursor->format('j');
             $trendValues[] = $dayTotal;
-            $trendTotal += $dayTotal;
             $cursor->addDay();
         }
 
-        $monthLabel = $monthStart->format('F Y');
-
         return view('dashboard.index', compact(
-            'todaySales', 'todayTransactions', 'todayProfit', 'inventoryValue',
+            'todaySales', 'todayTransactions', 'monthlyRevenue', 'monthlyTransactions', 'todayProfit', 'inventoryValue',
             'productCount', 'lowStockCount', 'lowStock', 'bestSellers',
-            'recentSales', 'trendLabels', 'trendValues', 'trendTotal', 'monthInput', 'monthLabel'
+            'recentSales', 'trendLabels', 'trendValues'
         ));
     }
 }

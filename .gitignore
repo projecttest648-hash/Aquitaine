@@ -5,6 +5,12 @@
 /public/storage
 /storage/*.key
 /storage/pail
+/storage/framework/cache/**
+/storage/framework/sessions/**
+/storage/framework/views/**
+/storage/framework/testing/**
+/storage/logs/*.log
+/bootstrap/cache/*.php
 /vendor
 .env
 .env.backup

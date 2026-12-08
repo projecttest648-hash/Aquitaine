@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AuditLog;
 use App\Models\Category;
 use App\Models\Product;
 use App\Models\StockMovement;
@@ -9,11 +10,9 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
-use Illuminate\Validation\Rule;
 
 class InventoryController extends Controller
 {
-
     public function index(Request $request)
     {
         $isAdmin = Auth::user() && Auth::user()->isAdmin();
@@ -29,12 +28,20 @@ class InventoryController extends Controller
         $categoryFilter = $request->query('category');
         $stockFilter = $request->query('stock', 'all');
 
+        if ($isAdmin && $request->filled('adjust')) {
+            $productIds = Product::active()->orderBy('name')->pluck('id');
+            $position = $productIds->search((int) $request->query('adjust'));
+            if ($position !== false) {
+                $request->query->set('page', intdiv($position, 10) + 1);
+            }
+        }
+
         $products = Product::with('category')
             ->when($tab === 'archived', fn ($q) => $q->archived(), fn ($q) => $q->active())
             ->when($search, function ($q) use ($search) {
                 $q->where(function ($q) use ($search) {
-                    $q->where('name', 'like', '%' . $search . '%')
-                      ->orWhere('sku', 'like', '%' . $search . '%');
+                    $q->where('name', 'like', '%'.$search.'%')
+                        ->orWhere('sku', 'like', '%'.$search.'%');
                 });
             })
             ->when($categoryFilter, fn ($q) => $q->where('category_id', $categoryFilter))
@@ -46,10 +53,30 @@ class InventoryController extends Controller
             ->withQueryString();
 
         $categories = Category::orderBy('name')->get();
+        $archivedProducts = $isAdmin
+            ? Product::archived()->with('category')->orderBy('name')->get()
+            : collect();
+        $productSequences = Product::query()->pluck('sku')->reduce(function (array $sequences, string $sku): array {
+            [$prefix, $sequence] = array_pad(explode('-', $sku, 2), 2, '');
+
+            if (ctype_digit($sequence)) {
+                $sequences[$prefix] = max($sequences[$prefix] ?? 0, (int) $sequence);
+            }
+
+            return $sequences;
+        }, []);
+        $categoryProductIds = $categories->mapWithKeys(function (Category $category) use ($productSequences): array {
+            $prefix = $this->productIdPrefix($category->name);
+
+            return [$category->id => [
+                'prefix' => $prefix,
+                'next_sequence' => ($productSequences[$prefix] ?? 0) + 1,
+            ]];
+        });
         $activeCount = Product::active()->count();
         $archivedCount = Product::archived()->count();
 
-        return view('inventory.index', compact('products', 'categories', 'activeCount', 'archivedCount', 'isAdmin', 'tab', 'search', 'categoryFilter', 'stockFilter'));
+        return view('inventory.index', compact('products', 'categories', 'archivedProducts', 'categoryProductIds', 'activeCount', 'archivedCount', 'isAdmin', 'tab', 'search', 'categoryFilter', 'stockFilter'));
     }
 
     public function create()
@@ -65,10 +92,11 @@ class InventoryController extends Controller
             'sku' => ['nullable', 'string', 'max:255', 'unique:products,sku'],
             'barcode' => ['nullable', 'string', 'max:255'],
             'category_id' => ['required', 'exists:categories,id'],
-            'price' => ['required', 'numeric', 'min:0'],
-            'cost_price' => ['nullable', 'numeric', 'min:0'],
+            'unit_price' => ['required', 'numeric', 'min:0'],
+            'price' => ['required', 'numeric', 'min:0', 'gte:unit_price'],
             'stock' => ['required', 'integer', 'min:0'],
-            'reorder_point' => ['required', 'integer', 'min:0'],
+        ], [
+            'price.gte' => 'Selling Price cannot be lower than Unit Price.',
         ]);
 
         if ($validator->fails()) {
@@ -80,18 +108,15 @@ class InventoryController extends Controller
 
         $validated = $validator->validated();
 
+        $validated['unit_price'] = (int) round((float) $validated['unit_price'] * 100);
         $validated['selling_price'] = (int) round((float) $validated['price'] * 100);
-        $validated['cost_price'] = isset($validated['cost_price']) && $validated['cost_price'] !== null
-            ? (int) round((float) $validated['cost_price'] * 100)
-            : 0;
+        $validated['cost_price'] = 0;
+        $validated['reorder_point'] = 5;
         unset($validated['price']);
 
         if (empty($validated['sku'])) {
             $category = Category::find($validated['category_id']);
-            $letters = preg_replace('/[^A-Za-z]/', '', $category ? $category->name : '');
-            $prefix = strtoupper(substr($letters, 0, 3));
-            $count = Product::where('sku', 'like', $prefix . '-%')->count();
-            $validated['sku'] = $prefix . '-' . str_pad($count + 1, 4, '0', STR_PAD_LEFT);
+            $validated['sku'] = $this->nextProductIdForCategory($category);
         }
         if (empty($validated['barcode'])) {
             $validated['barcode'] = null;
@@ -116,6 +141,8 @@ class InventoryController extends Controller
             return $product;
         });
 
+        $this->logAdminActivity('Added product', 'Product: '.$product->name.' · Category: '.$product->category()->value('name').' · Stock: '.$product->stock);
+
         return redirect()->route('inventory.index')->with('success', 'Product created successfully.');
     }
 
@@ -128,14 +155,10 @@ class InventoryController extends Controller
     {
         // Prices arrive from the form in pesos (e.g. 25.00); stored as integer centavos.
         $validator = Validator::make($request->all(), [
-            'name' => ['required', 'string', 'max:255'],
-            'sku' => ['nullable', 'string', 'max:255', Rule::unique('products', 'sku')->ignore($product->id)],
-            'barcode' => ['nullable', 'string', 'max:255'],
-            'category_id' => ['required', 'exists:categories,id'],
-            'price' => ['required', 'numeric', 'min:0'],
-            'cost_price' => ['nullable', 'numeric', 'min:0'],
-            'stock' => ['required', 'integer', 'min:0'],
-            'reorder_point' => ['required', 'integer', 'min:0'],
+            'unit_price' => ['required', 'numeric', 'min:0'],
+            'price' => ['required', 'numeric', 'min:0', 'gte:unit_price'],
+        ], [
+            'price.gte' => 'Selling Price cannot be lower than Unit Price.',
         ]);
 
         if ($validator->fails()) {
@@ -147,21 +170,18 @@ class InventoryController extends Controller
         }
 
         $validated = $validator->validated();
+        $oldUnitPrice = (int) $product->unit_price;
+        $oldSellingPrice = (int) $product->selling_price;
+        $newUnitPrice = (int) round((float) $validated['unit_price'] * 100);
+        $newSellingPrice = (int) round((float) $validated['price'] * 100);
+        $product->update([
+            'unit_price' => $newUnitPrice,
+            'selling_price' => $newSellingPrice,
+        ]);
 
-        $validated['selling_price'] = (int) round((float) $validated['price'] * 100);
-        $validated['cost_price'] = isset($validated['cost_price']) && $validated['cost_price'] !== null
-            ? (int) round((float) $validated['cost_price'] * 100)
-            : 0;
-        unset($validated['price']);
-
-        if (empty($validated['sku'])) {
-            $validated['sku'] = $product->sku;
+        if ($oldUnitPrice !== $newUnitPrice || $oldSellingPrice !== $newSellingPrice) {
+            $this->logAdminActivity('Updated product prices', 'Product: '.$product->name.' · Unit Price: '.format_peso($oldUnitPrice).' → '.format_peso($newUnitPrice).' · Selling Price: '.format_peso($oldSellingPrice).' → '.format_peso($newSellingPrice));
         }
-        if (empty($validated['barcode'])) {
-            $validated['barcode'] = null;
-        }
-
-        $product->update($validated);
 
         return redirect()->route('inventory.index')->with('success', 'Product updated successfully.');
     }
@@ -189,6 +209,10 @@ class InventoryController extends Controller
                 'user_id' => Auth::id(),
             ]);
         });
+
+        $change = (int) $validated['qty_change'];
+        $this->logAdminActivity('Adjusted stock', 'Product: '.$product->name.' · Stock: '.$before.' → '.$after.' · Change: '.($change > 0 ? '+' : '').$change);
+
         return back()->with('success', 'Stock adjusted successfully.');
     }
 
@@ -199,11 +223,46 @@ class InventoryController extends Controller
         return back()->with('success', 'Product archived.');
     }
 
-    public function restore(Product $product)
+    public function restore(Request $request, Product $product)
     {
-        $product->update(['archived' => false]);
+        $validator = Validator::make($request->all(), [
+            'stock' => ['required', 'integer', 'min:0'],
+        ]);
 
-        return back()->with('success', 'Product restored.');
+        if ($validator->fails()) {
+            return back()
+                ->withErrors($validator)
+                ->withInput()
+                ->with('modal', 'restore')
+                ->with('restore_product_id', $product->id);
+        }
+
+        $stockBefore = (int) $product->stock;
+        $stockAfter = (int) $validator->validated()['stock'];
+
+        DB::transaction(function () use ($product, $stockBefore, $stockAfter): void {
+            $product->update([
+                'archived' => false,
+                'stock' => $stockAfter,
+            ]);
+
+            if ($stockBefore !== $stockAfter) {
+                StockMovement::create([
+                    'product_id' => $product->id,
+                    'product_name' => $product->name,
+                    'type' => 'adjustment',
+                    'qty_change' => $stockAfter - $stockBefore,
+                    'stock_before' => $stockBefore,
+                    'stock_after' => $stockAfter,
+                    'note' => 'Stock set during product restore',
+                    'user_id' => Auth::id(),
+                ]);
+            }
+        });
+
+        $this->logAdminActivity('Restored product', 'Product: '.$product->name.' · Stock: '.$stockBefore.' → '.$stockAfter);
+
+        return redirect()->route('inventory.index', ['tab' => 'active'])->with('success', 'Product restored with updated stock.');
     }
 
     public function storeCategory(Request $request)
@@ -222,6 +281,7 @@ class InventoryController extends Controller
         }
 
         Category::create(['name' => $name]);
+        $this->logAdminActivity('Added category', 'Category: '.$name);
 
         return redirect()->route('inventory.index')->with('success', 'Category created successfully.');
     }
@@ -237,26 +297,59 @@ class InventoryController extends Controller
         }
 
         $name = trim($validator->validated()['name']);
+        $oldName = $category->name;
         if (Category::whereRaw('LOWER(name) = ?', [strtolower($name)])->where('id', '!=', $category->id)->exists()) {
             return redirect()->route('inventory.index')->withErrors(['name' => 'A category with this name already exists.'])->withInput()->with('modal', 'categories')->with('category_modal_context', 'rename');
         }
 
         $category->update(['name' => $name]);
+        if ($oldName !== $name) {
+            $this->logAdminActivity('Renamed category', 'Category: '.$oldName.' → '.$name);
+        }
 
         return redirect()->route('inventory.index')->with('success', 'Category renamed successfully.');
     }
 
-    public function stockHistory(Request $request)
+    private function productIdPrefix(string $categoryName): string
     {
-        $search = $request->query('search');
-        $type = $request->query('type');
+        $letters = preg_replace('/[^A-Za-z]/', '', $categoryName);
+        $prefix = strtoupper(substr($letters, 0, 3));
 
-        $movements = StockMovement::when($search, fn ($q) => $q->where('product_name', 'like', '%' . $search . '%'))
-            ->when($type, fn ($q) => $q->where('type', $type))
-            ->latest()
-            ->paginate(10)
-            ->withQueryString();
+        return $prefix !== '' ? $prefix : 'PRD';
+    }
 
-        return view('inventory.stock-history', compact('movements', 'search', 'type'));
+    private function logAdminActivity(string $action, string $details): void
+    {
+        $user = Auth::user();
+        if (! $user || ! $user->isAdmin()) {
+            return;
+        }
+
+        AuditLog::create([
+            'user_id' => $user->id,
+            'name' => $user->name,
+            'role' => 'admin',
+            'action' => $action,
+            'details' => $details,
+        ]);
+    }
+
+    private function nextProductIdForCategory(Category $category): string
+    {
+        $prefix = $this->productIdPrefix($category->name);
+        $sequence = Product::query()->pluck('sku')->reduce(function (int $maximum, string $sku) use ($prefix): int {
+            [$skuPrefix, $skuSequence] = array_pad(explode('-', $sku, 2), 2, '');
+
+            return $skuPrefix === $prefix && ctype_digit($skuSequence)
+                ? max($maximum, (int) $skuSequence)
+                : $maximum;
+        }, 0) + 1;
+
+        do {
+            $productId = $prefix.'-'.str_pad((string) $sequence, 4, '0', STR_PAD_LEFT);
+            $sequence++;
+        } while (Product::where('sku', $productId)->exists());
+
+        return $productId;
     }
 }

@@ -3,144 +3,90 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{{ ucfirst(str_replace('_', ' ', $type)) }} Report · AQUITIANE</title>
+    <title>{{ ['sales' => 'Sales Report', 'products' => 'Product Sales', 'stock' => 'Stock', 'income' => 'Income', 'inventory' => 'Inventory Report'][$type] }} · AQUITIANE</title>
     <link rel="stylesheet" href="{{ asset('css/app.css') }}">
     <style>
         body { background: #fff; }
-        .print-page { max-width: 900px; margin: 0 auto; padding: 24px; }
+        .print-page { max-width: 1100px; margin: 0 auto; padding: 24px; }
         .print-page h1 { font-size: 20px; margin-bottom: 2px; }
-        .print-page .print-meta { color: #64787a; font-size: 13px; margin-bottom: 18px; }
+        .print-page .print-meta { color: #64787a; font-size: 13px; margin-bottom: 18px; line-height: 1.6; }
         .print-page table { font-size: 13px; }
-        .print-totals {
-            margin-top: 16px;
-            padding-top: 12px;
-            border-top: 2px solid #16282a;
-            font-size: 14px;
-            font-weight: 700;
-            font-variant-numeric: tabular-nums;
-        }
+        .print-summary { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+        .print-summary span { border: 1px solid #dce5e5; border-radius: 8px; padding: 8px 12px; font-size: 12px; }
+        @media print { .print-page { max-width: none; padding: 0; } }
     </style>
 </head>
 <body>
 <div class="print-area print-page">
-    <h1>AQUITIANE — {{ ucfirst(str_replace('_', ' ', $type)) }} Report</h1>
+    <h1>AQUITIANE — {{ ['sales' => 'Sales Report', 'products' => 'Product Sales', 'stock' => 'Stock', 'income' => 'Income', 'inventory' => 'Inventory Report'][$type] }}</h1>
     <p class="print-meta">
         Integrated Retail Sales and Inventory Management System · Divine Word College of Calapan<br>
+        Period: {{ $type === 'stock' ? 'Current stock snapshot' : $rangeLabel }}
         @if($from || $to)
-            Period: {{ $from ?? '—' }} to {{ $to ?? '—' }}
-        @else
-            Period: All Time
+            · From {{ $from ? \Carbon\Carbon::createFromFormat('Y-m-d\\TH:i', $from, config('app.timezone'))->format('M d, Y · h:i A') : '—' }}
+            to {{ $to ? \Carbon\Carbon::createFromFormat('Y-m-d\\TH:i', $to, config('app.timezone'))->format('M d, Y · h:i A') : '—' }}
         @endif
-        · Printed {{ now()->format('M d, Y · h:i A') }}
+        @if($payment_method)
+            · Payment: {{ $payment_method }}
+        @endif
+        · Printed {{ now(config('app.timezone'))->format('M d, Y · h:i A') }}
     </p>
 
-    @if($type === 'sales')
-        <table>
-            <thead><tr><th>Receipt</th><th>Date &amp; Time</th><th>Cashier</th><th class="num">Items</th><th class="num">Total</th></tr></thead>
+    <table>
+        @if($type === 'sales')
+            <thead><tr><th>Receipt</th><th>Date &amp; Time</th><th>Payment Method</th><th>GCash Reference</th><th class="num">Items</th><th class="num">Amount Paid</th><th class="num">Change</th><th class="num">Total</th></tr></thead>
             <tbody>
                 @forelse($rows as $row)
-                    <tr>
-                        <td>{{ data_get($row, 'receipt_no') }}</td>
-                        <td>{{ \Carbon\Carbon::parse(data_get($row, 'created_at'))->format('M d, Y · h:i A') }}</td>
-                        <td>{{ data_get($row, 'cashier_name', '—') }}</td>
-                        <td class="num">{{ data_get($row, 'items_count', 0) }}</td>
-                        <td class="num">{{ format_peso((int) data_get($row, 'total', 0)) }}</td>
-                    </tr>
+                    <tr><td>{{ $row->receipt_no }}</td><td>{{ $row->created_at->timezone(config('app.timezone'))->format('M d, Y · h:i A') }}</td><td>{{ $row->payment_method }}</td><td>{{ $row->payment_method === 'GCash' ? ($row->payment_reference ?: '—') : '—' }}</td><td class="num">{{ number_format($row->items_count) }}</td><td class="num">{{ format_peso($row->amount_tendered) }}</td><td class="num">{{ format_peso($row->change_given) }}</td><td class="num">{{ format_peso($row->total) }}</td></tr>
                 @empty
-                    <tr class="empty-row"><td colspan="5">No sales found for this period.</td></tr>
+                    <tr class="empty-row"><td colspan="8">No sales found.</td></tr>
                 @endforelse
             </tbody>
-        </table>
-    @elseif($type === 'products')
-        <table>
-            <thead><tr><th>Product</th><th>Category</th><th class="num">Qty Sold</th><th class="num">Revenue</th></tr></thead>
+        @elseif($type === 'products')
+            <thead><tr><th>Product</th><th>Category</th><th class="num">Qty Sold</th><th class="num">Gross Revenue</th></tr></thead>
             <tbody>
                 @forelse($rows as $row)
-                    <tr>
-                        <td>{{ data_get($row, 'name') }}</td>
-                        <td>{{ data_get($row, 'category', data_get($row, 'category.name', '—')) }}</td>
-                        <td class="num">{{ number_format((int) data_get($row, 'qty_sold', 0)) }}</td>
-                        <td class="num">{{ format_peso((int) data_get($row, 'revenue', 0)) }}</td>
-                    </tr>
+                    <tr><td>{{ $row->name }}</td><td>{{ $row->category ?? '—' }}</td><td class="num">{{ number_format($row->qty_sold) }}</td><td class="num">{{ format_peso($row->revenue) }}</td></tr>
                 @empty
-                    <tr class="empty-row"><td colspan="4">No product sales found for this period.</td></tr>
+                    <tr class="empty-row"><td colspan="4">No product sales found.</td></tr>
                 @endforelse
             </tbody>
-        </table>
-    @elseif($type === 'out_of_stock')
-        <table>
-            <thead><tr><th>Product</th><th>Category</th><th class="num">Price</th><th class="num">Stock</th><th>Status</th></tr></thead>
+        @elseif($type === 'stock')
+            <thead><tr><th>Product</th><th>Product ID</th><th>Category</th><th class="num">Selling Price</th><th class="num">Stock</th><th class="num">Reorder Point</th><th>Status</th></tr></thead>
             <tbody>
                 @forelse($rows as $row)
-                    <tr>
-                        <td>{{ data_get($row, 'name') }}</td>
-                        <td>{{ data_get($row, 'category.name', '—') }}</td>
-                        <td class="num">{{ format_peso((int) data_get($row, 'selling_price', 0)) }}</td>
-                        <td class="num">{{ number_format((int) data_get($row, 'stock', 0)) }}</td>
-                        <td>OUT OF STOCK</td>
-                    </tr>
+                    <tr><td>{{ $row->name }}</td><td>{{ $row->sku }}</td><td>{{ $row->category?->name ?? '—' }}</td><td class="num">{{ format_peso($row->selling_price) }}</td><td class="num">{{ number_format($row->stock) }}</td><td class="num">{{ number_format($row->reorder_point) }}</td><td>{{ $row->stock <= 0 ? 'OUT OF STOCK' : 'LOW STOCK' }}</td></tr>
                 @empty
-                    <tr class="empty-row"><td colspan="5">No out-of-stock products.</td></tr>
+                    <tr class="empty-row"><td colspan="7">No low or out-of-stock products.</td></tr>
                 @endforelse
             </tbody>
-        </table>
-    @elseif($type === 'low_stock')
-        <table>
-            <thead><tr><th>Product</th><th>Category</th><th class="num">Price</th><th class="num">Stock</th><th class="num">Reorder Point</th><th>Status</th></tr></thead>
+        @elseif($type === 'income')
+            <thead><tr><th>Period</th><th class="num">Transactions</th><th class="num">Items Sold</th><th class="num">Revenue</th><th class="num">Profit</th></tr></thead>
             <tbody>
                 @forelse($rows as $row)
-                    <tr>
-                        <td>{{ data_get($row, 'name') }}</td>
-                        <td>{{ data_get($row, 'category.name', '—') }}</td>
-                        <td class="num">{{ format_peso((int) data_get($row, 'selling_price', 0)) }}</td>
-                        <td class="num">{{ number_format((int) data_get($row, 'stock', 0)) }}</td>
-                        <td class="num">{{ number_format((int) data_get($row, 'reorder_point', 0)) }}</td>
-                        <td>LOW STOCK</td>
-                    </tr>
+                    <tr><td>{{ \Carbon\Carbon::parse($row->date)->format($group_by === 'month' ? 'F Y' : 'M d, Y') }}{{ $group_by === 'week' ? ' (week)' : '' }}</td><td class="num">{{ number_format($row->transactions) }}</td><td class="num">{{ number_format($row->items) }}</td><td class="num">{{ format_peso($row->sales) }}</td><td class="num">{{ format_peso($row->profit) }}</td></tr>
                 @empty
-                    <tr class="empty-row"><td colspan="6">No low-stock products.</td></tr>
+                    <tr class="empty-row"><td colspan="5">No income records found.</td></tr>
                 @endforelse
             </tbody>
-        </table>
-    @elseif($type === 'trend')
-        <table>
-            <thead><tr><th>Date</th><th class="num">Transactions</th><th class="num">Items</th><th class="num">Sales</th><th class="num">Profit</th></tr></thead>
+        @else
+            <thead><tr><th>Product</th><th>Product ID</th><th>Category</th><th class="num">Unit Price</th><th class="num">Selling Price</th><th class="num">Units Sold</th><th class="num">Current Stock</th><th>Status</th><th class="num">Stock Value</th></tr></thead>
             <tbody>
                 @forelse($rows as $row)
-                    <tr>
-                        <td>{{ \Carbon\Carbon::parse(data_get($row, 'date'))->format('M d, Y') }}</td>
-                        <td class="num">{{ number_format((int) data_get($row, 'transactions', 0)) }}</td>
-                        <td class="num">{{ number_format((int) data_get($row, 'items', 0)) }}</td>
-                        <td class="num">{{ format_peso((int) data_get($row, 'sales', 0)) }}</td>
-                        <td class="num">{{ format_peso((int) data_get($row, 'profit', 0)) }}</td>
-                    </tr>
+                    <tr><td>{{ $row->name }}</td><td>{{ $row->sku }}</td><td>{{ $row->category?->name ?? '—' }}</td><td class="num">{{ format_peso($row->unit_price) }}</td><td class="num">{{ format_peso($row->selling_price) }}</td><td class="num">{{ number_format($row->units_sold) }}</td><td class="num">{{ number_format($row->stock) }}</td><td>{{ $row->stock <= 0 ? 'OUT OF STOCK' : ($row->stock <= $row->reorder_point ? 'LOW STOCK' : 'IN STOCK') }}</td><td class="num">{{ format_peso($row->stock_value) }}</td></tr>
                 @empty
-                    <tr class="empty-row"><td colspan="5">No trend data found for this period.</td></tr>
+                    <tr class="empty-row"><td colspan="9">No inventory records found.</td></tr>
                 @endforelse
             </tbody>
-        </table>
-    @elseif($type === 'inventory')
-        <table>
-            <thead><tr><th>Product</th><th>Category</th><th class="num">Price</th><th class="num">Stock</th><th class="num">Units Sold</th><th class="num">Stock Value</th></tr></thead>
-            <tbody>
-                @forelse($rows as $row)
-                    <tr>
-                        <td>{{ data_get($row, 'name') }}</td>
-                        <td>{{ data_get($row, 'category.name', '—') }}</td>
-                        <td class="num">{{ format_peso((int) data_get($row, 'selling_price', 0)) }}</td>
-                        <td class="num">{{ number_format((int) data_get($row, 'stock', 0)) }}</td>
-                        <td class="num">{{ number_format((int) data_get($row, 'units_sold', 0)) }}</td>
-                        <td class="num">{{ format_peso((int) data_get($row, 'stock_value', 0)) }}</td>
-                    </tr>
-                @empty
-                    <tr class="empty-row"><td colspan="6">No inventory records found.</td></tr>
-                @endforelse
-            </tbody>
-        </table>
-    @endif
+        @endif
+    </table>
 
-    <div class="print-totals">
-        Total &middot; {{ number_format($totals['transactions']) }} transactions &middot; {{ number_format($totals['items']) }} items &middot; {{ format_peso($totals['profit']) }} &middot; {{ format_peso($totals['sales']) }}
+    <div class="print-summary">
+        @foreach($summary as $label => $value)
+            <span><strong>{{ ucwords(str_replace('_', ' ', $label)) }}:</strong>
+                {{ in_array($label, ['revenue', 'gross_revenue', 'profit', 'stock_value', 'amount_paid', 'change'], true) ? format_peso($value) : number_format($value) }}
+            </span>
+        @endforeach
     </div>
 </div>
 

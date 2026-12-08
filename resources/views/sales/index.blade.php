@@ -10,7 +10,7 @@
             <label for="search">Search</label>
             <div style="display:flex; gap:8px; align-items:center;">
                 <input type="search" id="search" name="search" class="form-control"
-                       placeholder="Search by receipt no. or cashier..." value="{{ $search }}" style="min-width:0;">
+                       placeholder="Search by receipt, cashier, or item..." value="{{ $search }}" style="min-width:0;">
                 <button type="submit" class="btn btn-black" style="white-space:nowrap;">Search</button>
             </div>
         </div>
@@ -18,16 +18,15 @@
         <div style="display:flex; gap:10px; align-items:flex-end; flex-wrap:wrap; margin-left:auto;">
             <div class="filter-field" style="flex:0 0 170px; min-width:150px;">
                 <label for="from">From</label>
-                <input type="{{ $from ? 'date' : 'text' }}" id="from" name="from" class="form-control" value="{{ $from }}" placeholder="dd/mm/yyyy" onfocus="this.type='date'" onblur="if(!this.value)this.type='text'">
+                <input type="date" id="from" name="from" class="form-control" value="{{ $from }}">
             </div>
             <div class="filter-field" style="flex:0 0 170px; min-width:150px;">
                 <label for="to">To</label>
-                <input type="{{ $to ? 'date' : 'text' }}" id="to" name="to" class="form-control" value="{{ $to }}" placeholder="dd/mm/yyyy" onfocus="this.type='date'" onblur="if(!this.value)this.type='text'">
+                <input type="date" id="to" name="to" class="form-control" value="{{ $to }}">
             </div>
+            <button type="submit" class="btn btn-black" style="white-space:nowrap;">Filter</button>
             @if($search || $from || $to)
-                <div class="filter-actions" style="flex:0 0 auto;">
-                    <a href="{{ route('sales.index') }}" class="icon-btn" title="Clear filters" aria-label="Clear filters">&#10005;</a>
-                </div>
+                <a href="{{ route('sales.index') }}" class="icon-btn" title="Clear filters" aria-label="Clear filters">&#10005;</a>
             @endif
         </div>
     </form>
@@ -38,25 +37,25 @@
         <table>
             <thead>
                 <tr>
-                    <th>Receipt</th>
                     <th>Date &amp; Time</th>
-                    <th>Cashier</th>
+                    <th>Mode of Payment</th>
                     <th class="num">Items</th>
-                    <th class="num">Cash Tendered</th>
+                    <th class="num">Amount Paid</th>
                     <th class="num">Change</th>
                     <th class="num">Total</th>
+                    <th>Receipt</th>
                 </tr>
             </thead>
             <tbody>
                 @forelse($sales as $sale)
                     <tr>
-                        <td><a href="{{ route('pos.receipt', $sale) }}">{{ $sale->receipt_no }}</a></td>
                         <td>{{ $sale->created_at->format('M d, Y · h:i A') }}</td>
-                        <td>{{ $sale->user->name ?? '—' }}</td>
+                        <td>{{ $sale->payment_method ?: 'Cash' }}</td>
                         <td class="num">{{ $sale->items_count ?? $sale->items->count() }}</td>
                         <td class="num">{{ format_peso($sale->amount_tendered) }}</td>
                         <td class="num">{{ format_peso($sale->change_given) }}</td>
                         <td class="num"><strong>{{ format_peso($sale->total) }}</strong></td>
+                        <td><a href="{{ route('pos.receipt', $sale) }}" class="btn btn-outline btn-sm">View Receipt</a></td>
                     </tr>
                 @empty
                     <tr class="empty-row"><td colspan="7">No sales found.</td></tr>
@@ -66,5 +65,10 @@
     </div>
 
     @include('components.pagination', ['paginator' => $sales])
+    <div class="sales-total-footer">
+        <span>Total Earnings for filtered sales</span>
+        <strong>{{ format_peso($totalEarnings) }}</strong>
+    </div>
 </div>
+
 @endsection

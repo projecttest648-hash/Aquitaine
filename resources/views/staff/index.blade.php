@@ -5,15 +5,10 @@
 
 @section('content')
 <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:12px;margin-bottom:12px;flex-wrap:wrap;">
-    <div class="tabs" style="margin-bottom:0;">
-        <a href="{{ route('staff.index', ['tab' => 'active']) }}" class="tab {{ $tab === 'active' ? 'active' : '' }}">
-            Active <span class="count">{{ $activeCount }}</span>
-        </a>
-        <a href="{{ route('staff.index', ['tab' => 'deactivated']) }}" class="tab {{ $tab === 'deactivated' ? 'active' : '' }}">
-            Deactivated <span class="count">{{ $deactivatedCount }}</span>
-        </a>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button type="button" class="btn btn-outline" onclick="openModal('archivedUsersModal')">Archive <span class="count">{{ $deactivatedCount }}</span></button>
+        <button type="button" class="btn btn-primary" onclick="openModal('addUserModal')">+ Add User</button>
     </div>
-    <button type="button" class="btn btn-primary" onclick="openModal('addUserModal')">+ Add User</button>
 </div>
 
 <div class="card mb-0">
@@ -35,31 +30,81 @@
                         <td>{{ $user->username }}</td>
                         <td>{{ $user->isAdmin() ? 'Administrator' : 'Cashier' }}</td>
                         <td>
-                            @if($tab === 'deactivated')
-                                <span class="pill pill-grey">DEACTIVATED</span>
-                            @else
-                                <span class="pill pill-green">ACTIVE</span>
-                            @endif
+                            <span class="pill pill-green">ACTIVE</span>
                         </td>
                         <td>
-                            @if($tab === 'deactivated')
-                                <form method="POST" action="{{ route('staff.reactivate', $user) }}" class="reactivate-form" style="margin:0;">
-                                    @csrf
-                                    <button type="submit" class="btn btn-outline btn-sm">Reactivate</button>
-                                </form>
-                            @else
-                                <form method="POST" action="{{ route('staff.deactivate', $user) }}" class="deactivate-form" style="margin:0;">
-                                    @csrf
-                                    <button type="submit" class="btn btn-danger-outline btn-sm">Deactivate</button>
-                                </form>
-                            @endif
+                            <button type="button" class="btn btn-danger-outline btn-sm deactivate-button" data-action="{{ route('staff.deactivate', $user) }}" data-name="{{ $user->name }}">Deactivate</button>
                         </td>
                     </tr>
                 @empty
-                    <tr class="empty-row"><td colspan="5">{{ $tab === 'deactivated' ? 'No deactivated accounts.' : 'No active cashiers.' }}</td></tr>
+                    <tr class="empty-row"><td colspan="5">No active cashiers.</td></tr>
                 @endforelse
             </tbody>
         </table>
+    </div>
+</div>
+
+<div class="modal-backdrop" id="deactivateUserModal" role="dialog" aria-modal="true" aria-labelledby="deactivateUserTitle">
+    <div class="modal" style="max-width:440px;">
+        <button type="button" class="close-x" onclick="closeModal('deactivateUserModal')" aria-label="Close">&times;</button>
+        <div style="width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:#fff1f0;color:#c0392b;font-size:22px;margin-bottom:14px;" aria-hidden="true">!</div>
+        <h2 id="deactivateUserTitle">Deactivate staff account?</h2>
+        <p class="modal-sub" style="margin-bottom:8px;">You are about to deactivate <strong id="deactivateUserName"></strong>.</p>
+        <p class="modal-sub">This account and its records will stay saved in Archive. The staff member will not be able to sign in until you reactivate the account.</p>
+        <form method="POST" id="deactivateUserForm" action="">
+            @csrf
+            <div class="modal-actions">
+                <button type="button" class="btn btn-outline" onclick="closeModal('deactivateUserModal')">Keep Account Active</button>
+                <button type="submit" class="btn btn-danger-outline">Deactivate Account</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="modal-backdrop" id="archivedUsersModal" role="dialog" aria-modal="true" aria-labelledby="archivedUsersTitle">
+    <div class="modal" style="max-width:760px;">
+        <button type="button" class="close-x" onclick="closeModal('archivedUsersModal')" aria-label="Close">&times;</button>
+        <h2 id="archivedUsersTitle">Archived Staff Accounts</h2>
+        <p class="modal-sub">Deactivated accounts stay saved here. Reactivate an account to allow that staff member to sign in again.</p>
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th>Name</th><th>Username</th><th>Status</th><th>Action</th></tr></thead>
+                <tbody>
+                    @forelse($archivedStaff as $archivedUser)
+                        <tr>
+                            <td><span class="cell-main">{{ $archivedUser->name }}</span></td>
+                            <td>{{ $archivedUser->username }}</td>
+                            <td><span class="pill pill-grey">DEACTIVATED</span></td>
+                            <td>
+                                <button type="button" class="btn btn-outline btn-sm reactivate-button" data-action="{{ route('staff.reactivate', $archivedUser) }}" data-name="{{ $archivedUser->name }}">Reactivate</button>
+                            </td>
+                        </tr>
+                    @empty
+                        <tr class="empty-row"><td colspan="4">No archived accounts.</td></tr>
+                    @endforelse
+                </tbody>
+            </table>
+        </div>
+        <div class="modal-actions">
+            <button type="button" class="btn btn-outline" onclick="closeModal('archivedUsersModal')">Close</button>
+        </div>
+    </div>
+</div>
+
+<div class="modal-backdrop" id="reactivateUserModal" role="dialog" aria-modal="true" aria-labelledby="reactivateUserTitle">
+    <div class="modal" style="max-width:440px;">
+        <button type="button" class="close-x" onclick="closeModal('reactivateUserModal')" aria-label="Close">&times;</button>
+        <div style="width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:#eaf7ef;color:#21834a;font-size:22px;margin-bottom:14px;" aria-hidden="true">✓</div>
+        <h2 id="reactivateUserTitle">Reactivate staff account?</h2>
+        <p class="modal-sub" style="margin-bottom:8px;">You are about to reactivate <strong id="reactivateUserName"></strong>.</p>
+        <p class="modal-sub">This account will be moved out of Archive, and the staff member will be able to sign in again.</p>
+        <form method="POST" id="reactivateUserForm" action="">
+            @csrf
+            <div class="modal-actions">
+                <button type="button" class="btn btn-outline" onclick="closeModal('reactivateUserModal')">Cancel</button>
+                <button type="submit" class="btn btn-primary">Reactivate Account</button>
+            </div>
+        </form>
     </div>
 </div>
 
@@ -123,14 +168,18 @@ document.querySelectorAll('.modal-backdrop').forEach(function (backdrop) {
     });
 });
 
-document.querySelectorAll('.deactivate-form').forEach(function (form) {
-    form.addEventListener('submit', function (e) {
-        if (!confirm('Are you sure you want to deactivate this account?')) e.preventDefault();
+document.querySelectorAll('.deactivate-button').forEach(function (button) {
+    button.addEventListener('click', function () {
+        document.getElementById('deactivateUserName').textContent = button.dataset.name;
+        document.getElementById('deactivateUserForm').action = button.dataset.action;
+        openModal('deactivateUserModal');
     });
 });
-document.querySelectorAll('.reactivate-form').forEach(function (form) {
-    form.addEventListener('submit', function (e) {
-        if (!confirm('Are you sure you want to reactivate this account?')) e.preventDefault();
+document.querySelectorAll('.reactivate-button').forEach(function (button) {
+    button.addEventListener('click', function () {
+        document.getElementById('reactivateUserName').textContent = button.dataset.name;
+        document.getElementById('reactivateUserForm').action = button.dataset.action;
+        openModal('reactivateUserModal');
     });
 });
 

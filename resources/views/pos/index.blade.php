@@ -9,19 +9,14 @@
     <div>
         <div class="card mb-3">
             <input type="search" id="productSearch" class="form-control" placeholder="Search products by name or SKU..." aria-label="Search products">
-            <div class="chip-row" id="categoryChips">
-                <button type="button" class="chip active" data-category="all">All</button>
-                @foreach($categories->take(5) as $category)
-                    <button type="button" class="chip" data-category="{{ $category->id }}">{{ $category->name }}</button>
-                @endforeach
-                @if($categories->count() > 5)
-                    <button type="button" class="chip" id="moreCategoriesBtn">More (+{{ $categories->count() - 5 }})</button>
-                    <span id="extraCategories" class="hidden" style="display:contents;">
-                        @foreach($categories->skip(5) as $category)
-                            <button type="button" class="chip" data-category="{{ $category->id }}">{{ $category->name }}</button>
-                        @endforeach
-                    </span>
-                @endif
+            <div class="pos-category-filter">
+                <label for="categoryFilter">Food Category</label>
+                <select id="categoryFilter" class="form-select">
+                    <option value="all">All Categories</option>
+                    @foreach($categories as $category)
+                        <option value="{{ $category->id }}">{{ $category->name }}</option>
+                    @endforeach
+                </select>
             </div>
         </div>
 
@@ -53,7 +48,6 @@
         <div class="card-head">
             <div>
                 <h2>Current Sale</h2>
-                <div class="muted">Cash or GCash</div>
             </div>
         </div>
 
@@ -93,9 +87,8 @@
             </select>
         </div>
 
-        <div id="cashPaymentFields">
         <div class="form-group mt-3 mb-2">
-            <label for="tenderedInput">Cash Tendered</label>
+            <label for="tenderedInput">Amount Paid</label>
             <input type="number" id="tenderedInput" class="form-control" min="0" step="0.01" placeholder="0.00" inputmode="decimal">
         </div>
 
@@ -105,8 +98,7 @@
                 <span class="sale-amount" id="changeDisplay">₱0.00</span>
             </div>
         </div>
-        <p class="short-msg hidden" id="shortMsg"></p>
-        </div>
+        <p class="short-msg hidden" id="shortMsg" aria-live="polite"></p>
 
         <div class="form-group mt-3 mb-2 hidden" id="gcashPaymentFields">
             <label for="paymentReference">GCash Reference Number</label>
@@ -119,10 +111,23 @@
     </div>
 </div>
 
-{{-- Receipt modal --}}
+<div class="modal-backdrop" id="clearSaleModal" role="dialog" aria-modal="true" aria-labelledby="clearSaleTitle">
+    <div class="modal" style="max-width:440px;">
+        <button type="button" class="close-x" id="closeClearSaleModal" aria-label="Close">&times;</button>
+        <div style="width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:#fff7e6;color:#a86b00;font-size:22px;margin-bottom:14px;" aria-hidden="true">!</div>
+        <h2 id="clearSaleTitle">Clear this sale?</h2>
+        <p class="modal-sub">This will remove <strong id="clearSaleItemCount">0 items</strong> from the current sale. The items have not been checked out, and this action cannot be undone.</p>
+        <p class="modal-sub">Current subtotal: <strong id="clearSaleSubtotal">₱0.00</strong></p>
+        <div class="modal-actions">
+            <button type="button" class="btn btn-outline" id="keepSaleBtn">Keep Sale</button>
+            <button type="button" class="btn btn-danger-outline" id="confirmClearSaleBtn">Clear Sale</button>
+        </div>
+    </div>
+</div>
+
 <div class="modal-backdrop" id="receiptModal" role="dialog" aria-modal="true" aria-labelledby="receiptModalTitle">
     <div class="modal receipt-modal">
-        <button type="button" class="close-x" onclick="closeReceiptModal()" aria-label="Close">&times;</button>
+        <button type="button" class="close-x" id="closeReceiptModal" aria-label="Close receipt">&times;</button>
         <h2 id="receiptModalTitle" class="sr-only">Sale receipt</h2>
         <div class="receipt receipt-preview">
             <div class="receipt-brand">
@@ -137,9 +142,7 @@
                 <div class="sale-row"><span>Cashier</span><span id="receiptCashier"></span></div>
             </div>
             <table>
-                <thead>
-                    <tr><th>Description</th><th class="num">Qty</th><th class="num">Price</th><th class="num">Amount</th></tr>
-                </thead>
+                <thead><tr><th>Description</th><th class="num">Qty</th><th class="num">Price</th><th class="num">Amount</th></tr></thead>
                 <tbody id="receiptItems"></tbody>
             </table>
             <div class="receipt-total">
@@ -148,7 +151,7 @@
                 <div class="sale-row grand"><span>Total</span><span id="receiptTotal"></span></div>
                 <div class="receipt-divider"></div>
                 <div class="sale-row"><span>Payment</span><span id="receiptMethod"></span></div>
-                <div class="sale-row" id="receiptPaymentRow"><span id="receiptPaymentLabel">Cash</span><span id="receiptTendered"></span></div>
+                <div class="sale-row"><span>Amount Paid</span><span id="receiptTendered"></span></div>
                 <div class="sale-row hidden" id="receiptReferenceRow"><span>GCash Reference</span><span class="receipt-reference" id="receiptReference"></span></div>
                 <div class="sale-row" id="receiptChangeRow"><span>Change</span><span id="receiptChange"></span></div>
             </div>
@@ -156,10 +159,11 @@
         </div>
         <div class="modal-actions">
             <button type="button" class="btn btn-outline" id="printReceiptBtn">Print Receipt</button>
-            <button type="button" class="btn btn-primary" id="newSaleBtn">New Sale</button>
+            <button type="button" class="btn btn-primary" id="backToPosBtn">Back</button>
         </div>
     </div>
 </div>
+
 @endsection
 
 @push('scripts')
@@ -270,6 +274,9 @@
         var total = payableTotal();
         var isCash = paymentMethod.value === 'Cash';
         var tendered = isCash ? tenderedCents() : total;
+        if (!isCash) {
+            tenderedInput.value = (total / 100).toFixed(2);
+        }
         subtotalDisplay.textContent = peso(subtotal);
         document.getElementById('discountRow').classList.toggle('hidden', discount === 0);
         document.getElementById('discountLabel').textContent = discountType.value ? discountType.value + ' Discount (20%)' : 'Discount';
@@ -278,8 +285,8 @@
         var change = tendered - total;
         changeDisplay.textContent = peso(Math.max(0, change));
 
-        if (isCash && total > 0 && tendered < total) {
-            shortMsg.textContent = 'Short by ' + peso(total - tendered);
+        if (isCash && total > 0 && tenderedInput.value.trim() !== '' && tendered < total) {
+            shortMsg.textContent = 'Amount Paid is short by ' + peso(total - tendered) + '. Enter at least ' + peso(total) + ' to complete this sale.';
             shortMsg.classList.remove('hidden');
         } else {
             shortMsg.classList.add('hidden');
@@ -339,24 +346,10 @@
     }
     searchInput.addEventListener('input', applyFilters);
 
-    document.querySelectorAll('#categoryChips .chip[data-category]').forEach(function (chip) {
-        chip.addEventListener('click', function () {
-            document.querySelectorAll('#categoryChips .chip').forEach(function (c) { c.classList.remove('active'); });
-            chip.classList.add('active');
-            activeCategory = chip.getAttribute('data-category');
-            applyFilters();
-        });
+    document.getElementById('categoryFilter').addEventListener('change', function () {
+        activeCategory = this.value;
+        applyFilters();
     });
-
-    var moreBtn = document.getElementById('moreCategoriesBtn');
-    if (moreBtn) {
-        moreBtn.addEventListener('click', function () {
-            var extra = document.getElementById('extraCategories');
-            var showing = !extra.classList.contains('hidden');
-            extra.classList.toggle('hidden', showing);
-            moreBtn.style.display = showing ? '' : 'none';
-        });
-    }
 
     tenderedInput.addEventListener('input', updateTotals);
     discountType.addEventListener('change', function () {
@@ -365,28 +358,43 @@
     });
     paymentMethod.addEventListener('change', function () {
         var isCash = paymentMethod.value === 'Cash';
-        document.getElementById('cashPaymentFields').classList.toggle('hidden', !isCash);
         document.getElementById('gcashPaymentFields').classList.toggle('hidden', isCash);
-        tenderedInput.value = '';
+        tenderedInput.readOnly = !isCash;
+        tenderedInput.value = isCash ? '' : (payableTotal() / 100).toFixed(2);
         updateTotals();
     });
     paymentReference.addEventListener('input', updateTotals);
 
     document.getElementById('clearSaleBtn').addEventListener('click', function () {
         if (Object.keys(cart).length === 0) return;
-        if (!confirm('Clear the current sale?')) return;
+        var itemCount = Object.keys(cart).reduce(function (total, id) { return total + cart[id].qty; }, 0);
+        document.getElementById('clearSaleItemCount').textContent = itemCount + (itemCount === 1 ? ' item' : ' items');
+        document.getElementById('clearSaleSubtotal').textContent = peso(cartTotal());
+        document.getElementById('clearSaleModal').classList.add('open');
+    });
+
+    function closeClearSaleModal() {
+        document.getElementById('clearSaleModal').classList.remove('open');
+    }
+
+    document.getElementById('closeClearSaleModal').addEventListener('click', closeClearSaleModal);
+    document.getElementById('keepSaleBtn').addEventListener('click', closeClearSaleModal);
+    document.getElementById('clearSaleModal').addEventListener('click', function (event) {
+        if (event.target === this) closeClearSaleModal();
+    });
+    document.getElementById('confirmClearSaleBtn').addEventListener('click', function () {
         cart = {};
         tenderedInput.value = '';
         paymentReference.value = '';
         discountType.value = '';
         paymentMethod.value = 'Cash';
-        document.getElementById('cashPaymentFields').classList.remove('hidden');
+        tenderedInput.readOnly = false;
         document.getElementById('gcashPaymentFields').classList.add('hidden');
         renderCart();
+        closeClearSaleModal();
     });
 
     // Checkout
-    var lastSaleId = null;
     completeBtn.addEventListener('click', function () {
         var total = payableTotal();
         var isCash = paymentMethod.value === 'Cash';
@@ -395,15 +403,13 @@
         completeBtn.disabled = true;
         completeBtn.textContent = 'Processing...';
 
-        // Snapshot the cart lines + tendered amount BEFORE checkout clears them.
-        var snapshot = Object.keys(cart).map(function (id) {
-            return { name: cart[id].name, price: cart[id].price, qty: cart[id].qty };
-        });
-        var tenderedSnapshot = tendered;
-
         var items = Object.keys(cart).map(function (id) {
             return { product_id: cart[id].id, qty: cart[id].qty };
         });
+        var receiptItems = Object.keys(cart).map(function (id) {
+            return { name: cart[id].name, price: cart[id].price, quantity: cart[id].qty };
+        });
+        var tenderedSnapshot = tendered;
 
         fetch(checkoutUrl, {
             method: 'POST',
@@ -426,14 +432,13 @@
                 alert(data.message || 'Checkout failed. Please try again.');
                 return;
             }
-            lastSaleId = data.sale_id;
-            showReceipt(data, snapshot, tenderedSnapshot);
+            showReceipt(data, receiptItems, tenderedSnapshot);
             cart = {};
             tenderedInput.value = '';
             paymentReference.value = '';
             discountType.value = '';
             paymentMethod.value = 'Cash';
-            document.getElementById('cashPaymentFields').classList.remove('hidden');
+            tenderedInput.readOnly = false;
             document.getElementById('gcashPaymentFields').classList.add('hidden');
             renderCart();
         })
@@ -447,61 +452,68 @@
         });
     });
 
-    function showReceipt(data, snapshot, tenderedSnapshot) {
+    function showReceipt(data, items, tenderedSnapshot) {
         document.getElementById('receiptNo').textContent = data.receipt_no;
         document.getElementById('receiptDate').textContent = data.created_at;
         document.getElementById('receiptCashier').textContent = data.cashier_name;
-        var tbody = document.getElementById('receiptItems');
-        tbody.innerHTML = '';
-        snapshot.forEach(function (item) {
-            var tr = document.createElement('tr');
-            var tdName = document.createElement('td');
-            tdName.textContent = item.name;
-            var tdQty = document.createElement('td');
-            tdQty.className = 'num';
-            tdQty.textContent = item.qty;
-            var tdPrice = document.createElement('td');
-            tdPrice.className = 'num';
-            tdPrice.textContent = peso(item.price);
-            var tdAmt = document.createElement('td');
-            tdAmt.className = 'num';
-            tdAmt.textContent = peso(item.price * item.qty);
-            tr.appendChild(tdName);
-            tr.appendChild(tdQty);
-            tr.appendChild(tdPrice);
-            tr.appendChild(tdAmt);
-            tbody.appendChild(tr);
+
+        var receiptItemsBody = document.getElementById('receiptItems');
+        receiptItemsBody.replaceChildren();
+        items.forEach(function (item) {
+            var row = document.createElement('tr');
+            [item.name, item.quantity, peso(item.price), peso(item.price * item.quantity)].forEach(function (value, index) {
+                var cell = document.createElement('td');
+                cell.textContent = value;
+                if (index > 0) cell.className = 'num';
+                row.appendChild(cell);
+            });
+            receiptItemsBody.appendChild(row);
         });
+
         document.getElementById('receiptSubtotal').textContent = peso(data.subtotal);
         document.getElementById('receiptDiscountRow').classList.toggle('hidden', !data.discount_amount);
         document.getElementById('receiptDiscountLabel').textContent = data.discount_type ? data.discount_type + ' Discount (20%)' : 'Discount';
         document.getElementById('receiptDiscount').textContent = '−' + peso(data.discount_amount || 0);
         document.getElementById('receiptTotal').textContent = peso(data.total);
-        var isCash = data.payment_method === 'Cash';
         document.getElementById('receiptMethod').textContent = data.payment_method;
-        document.getElementById('receiptPaymentLabel').textContent = isCash ? 'Cash' : 'GCash Paid';
         document.getElementById('receiptTendered').textContent = peso(data.amount_tendered || tenderedSnapshot);
+
+        var isCash = data.payment_method === 'Cash';
         document.getElementById('receiptReferenceRow').classList.toggle('hidden', isCash);
         document.getElementById('receiptReference').textContent = data.payment_reference || '';
         document.getElementById('receiptChangeRow').classList.toggle('hidden', !isCash);
-        document.getElementById('receiptChange').textContent = peso(data.change);
+        document.getElementById('receiptChange').textContent = peso(data.change || 0);
         document.getElementById('receiptModal').classList.add('open');
     }
 
-    window.closeReceiptModal = function () {
+    function closeReceiptModal() {
         document.getElementById('receiptModal').classList.remove('open');
-    };
-    document.getElementById('receiptModal').addEventListener('click', function (e) {
-        if (e.target === this) closeReceiptModal();
-    });
-    document.getElementById('newSaleBtn').addEventListener('click', function () {
-        closeReceiptModal();
-        searchInput.focus();
+    }
+
+    document.getElementById('closeReceiptModal').addEventListener('click', closeReceiptModal);
+    document.getElementById('backToPosBtn').addEventListener('click', closeReceiptModal);
+    document.getElementById('receiptModal').addEventListener('click', function (event) {
+        if (event.target === this) closeReceiptModal();
     });
     document.getElementById('printReceiptBtn').addEventListener('click', function () {
-        if (lastSaleId) {
-            window.open("{{ route('pos.receipt', ['sale' => '__ID__']) }}".replace('__ID__', lastSaleId), '_blank');
+        var receiptModal = document.getElementById('receiptModal');
+        var originalParent = receiptModal.parentNode;
+        var originalNextSibling = receiptModal.nextSibling;
+
+        function restoreReceiptModal() {
+            document.body.classList.remove('print-receipt-only');
+            if (originalNextSibling && originalNextSibling.parentNode === originalParent) {
+                originalParent.insertBefore(receiptModal, originalNextSibling);
+            } else {
+                originalParent.appendChild(receiptModal);
+            }
+            window.removeEventListener('afterprint', restoreReceiptModal);
         }
+
+        document.body.appendChild(receiptModal);
+        document.body.classList.add('print-receipt-only');
+        window.addEventListener('afterprint', restoreReceiptModal);
+        window.print();
     });
 
     renderCart();

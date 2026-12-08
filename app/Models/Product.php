@@ -8,7 +8,7 @@ class Product extends Model
 {
     protected $fillable = [
         'name', 'sku', 'barcode', 'category_id',
-        'selling_price', 'cost_price', 'stock', 'reorder_point', 'archived',
+        'unit_price', 'selling_price', 'cost_price', 'stock', 'reorder_point', 'archived',
     ];
 
     protected $casts = [
@@ -25,11 +25,6 @@ class Product extends Model
         return $this->hasMany(SaleItem::class);
     }
 
-    public function stockMovements()
-    {
-        return $this->hasMany(StockMovement::class);
-    }
-
     public function status(): string
     {
         if ($this->stock <= 0) {
@@ -38,6 +33,7 @@ class Product extends Model
         if ($this->stock <= $this->reorder_point) {
             return 'LOW';
         }
+
         return 'IN STOCK';
     }
 

@@ -4,6 +4,10 @@
 @section('page-title', 'Receipt')
 
 @section('content')
+<div class="receipt-back no-print">
+    <button type="button" class="btn btn-outline" onclick="window.history.back()">← Back</button>
+</div>
+
 <div class="print-area">
     <div class="receipt">
         <div class="receipt-brand">
@@ -49,10 +53,10 @@
             <div class="receipt-divider"></div>
             <div class="sale-row"><span>Payment</span><span>{{ $sale->payment_method }}</span></div>
             @if($sale->payment_method === 'Cash')
-                <div class="sale-row"><span>Cash</span><span>{{ format_peso($sale->amount_tendered) }}</span></div>
-                <div class="sale-row"><span>Change</span><span>{{ format_peso($sale->change_given) }}</span></div>
+                <div class="sale-row"><span>Amount Paid</span><span>{{ format_peso($sale->amount_tendered ?? $sale->total) }}</span></div>
+                <div class="sale-row"><span>Change</span><span>{{ format_peso($sale->change_given ?? max((int) $sale->amount_tendered - (int) $sale->total, 0)) }}</span></div>
             @else
-                <div class="sale-row"><span>GCash Paid</span><span>{{ format_peso($sale->amount_tendered) }}</span></div>
+                <div class="sale-row"><span>Amount Paid</span><span>{{ format_peso($sale->amount_tendered ?? $sale->total) }}</span></div>
                 <div class="sale-row"><span>GCash Reference</span><span class="receipt-reference">{{ $sale->payment_reference }}</span></div>
             @endif
         </div>
@@ -61,9 +65,8 @@
     </div>
 </div>
 
-<div class="receipt-actions no-print">
+<div class="receipt-toolbar no-print">
     <button type="button" class="btn btn-primary" onclick="window.print()">Print</button>
-    <a href="{{ route('pos.index') }}" class="btn btn-outline">Back to POS</a>
-    <a href="{{ route('sales.index') }}" class="btn btn-outline">Sales History</a>
 </div>
+
 @endsection

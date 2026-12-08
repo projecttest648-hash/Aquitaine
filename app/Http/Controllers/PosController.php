@@ -53,7 +53,7 @@ class PosController extends Controller
         $paymentMethod = $validated['payment_method'];
         $tendered = $paymentMethod === 'Cash' ? (int) $validated['amount_tendered'] : $total;
         if ($tendered < $total) {
-            return response()->json(['ok' => false, 'message' => 'Insufficient cash tendered'], 422);
+            return response()->json(['ok' => false, 'message' => 'Amount Paid must be equal to or greater than the total price.'], 422);
         }
         $change = $paymentMethod === 'Cash' ? $tendered - $total : 0;
 
@@ -108,6 +108,18 @@ class PosController extends Controller
             return $sale;
         });
 
+        $sale->load('items');
+        $purchasedProductIds = collect($products)->map(fn (array $item): int => $item[0]->id)->all();
+        $lowStockQuery = Product::active()->whereColumn('stock', '<=', 'reorder_point')->orderBy('stock');
+        $lowStockCount = (clone $lowStockQuery)->count();
+        $lowStockItems = (clone $lowStockQuery)->get(['id', 'name', 'stock', 'reorder_point']);
+        $purchasedLowStock = Product::active()
+            ->whereIn('id', $purchasedProductIds)
+            ->whereColumn('stock', '<=', 'reorder_point')
+            ->orderBy('stock')
+            ->pluck('name')
+            ->values();
+
         return response()->json([
             'ok' => true,
             'receipt_no' => $sale->receipt_no,
@@ -122,6 +134,23 @@ class PosController extends Controller
             'cashier_name' => $sale->cashier_name,
             'created_at' => $sale->created_at->format('M d, Y · h:i A'),
             'sale_id' => $sale->id,
+            'low_stock_count' => $lowStockCount,
+            'low_stock_items' => $lowStockItems->map(fn (Product $product): array => [
+                'name' => $product->name,
+                'stock' => $product->stock,
+                'reorder_point' => $product->reorder_point,
+            ])->values(),
+            'purchased_low_stock' => $purchasedLowStock,
+            'purchase_count' => Sale::count(),
+            'purchase_notification' => [
+                'receipt_no' => $sale->receipt_no,
+                'cashier_name' => $sale->cashier_name,
+                'created_at' => $sale->created_at->timezone(config('app.timezone'))->format('M d, Y · h:i A'),
+                'items' => $sale->items->map(fn ($item): array => [
+                    'name' => $item->product_name,
+                    'quantity' => $item->quantity,
+                ])->values(),
+            ],
         ]);
     }
 

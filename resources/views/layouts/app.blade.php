@@ -74,28 +74,59 @@
             <div class="bell-wrap">
                 <button class="bell-btn" type="button" id="bellBtn" aria-label="Low stock notifications" aria-haspopup="true">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
-                    @if(($lowStockCount ?? 0) > 0)
-                        <span class="bell-badge">{{ $lowStockCount }}</span>
+                    @if(($notificationCount ?? 0) > 0)
+                        <span class="bell-badge">{{ $notificationCount }}</span>
                     @endif
                 </button>
                 <div class="bell-dropdown" id="bellDropdown" role="menu">
-                    <div class="bell-head">Low Stock Alerts</div>
-                    @if(($lowStock ?? collect())->count() > 0)
-                        <ul>
-                            @foreach($lowStock as $item)
-                                <li>{{ $item->name }} &middot; {{ $item->stock }} left &middot; reorder at {{ $item->reorder_point }}</li>
-                            @endforeach
-                        </ul>
-                        <div class="bell-foot">
-                            @if(auth()->user() && auth()->user()->isAdmin())
-                                <a href="{{ route('reports.index', ['type' => 'low_stock']) }}">View low stock report</a>
-                            @else
-                                <a href="{{ route('inventory.index', ['stock' => 'low']) }}">View low stock items</a>
-                            @endif
-                        </div>
-                    @else
-                        <div class="bell-empty">No low stock alerts. All products are above their reorder points.</div>
-                    @endif
+                    <div class="bell-head">
+                        <span>Notifications</span>
+                        <button type="button" class="bell-expand-btn" id="bellExpandBtn" aria-expanded="false">Expand</button>
+                    </div>
+                    <div class="bell-purchase-notice hidden" id="bellPurchaseNotice"></div>
+                    <div class="bell-notification-list" id="bellNotificationList">
+                        @if(($notificationMode ?? '') === 'admin_activity')
+                            <section class="bell-section">
+                                <h3>Admin Updates</h3>
+                                <ul>
+                                    @forelse($adminNotifications as $notification)
+                                        <li>
+                                            <strong>{{ $notification->action }}</strong><br>
+                                            {{ $notification->details }}<br>
+                                            <span>{{ $notification->created_at->timezone(config('app.timezone'))->format('M d, Y · h:i A') }}</span>
+                                        </li>
+                                    @empty
+                                        <li>No new updates from the administrator.</li>
+                                    @endforelse
+                                </ul>
+                            </section>
+                        @else
+                            <section class="bell-section">
+                                <h3>Low Stock</h3>
+                                <ul id="lowStockList" class="{{ ($lowStock ?? collect())->count() ? '' : 'hidden' }}">
+                                    @foreach($lowStock as $item)
+                                        <li>{{ $item->name }} &middot; {{ $item->stock }} left &middot; reorder at {{ $item->reorder_point }}</li>
+                                    @endforeach
+                                </ul>
+                                <div class="bell-empty {{ ($lowStock ?? collect())->count() ? 'hidden' : '' }}" id="lowStockEmpty">No low stock items.</div>
+                            </section>
+                            <section class="bell-section">
+                                <h3>Items Purchased</h3>
+                                <ul id="purchaseNotificationList" class="{{ ($recentPurchases ?? collect())->count() ? '' : 'hidden' }}">
+                                    @foreach($recentPurchases as $purchase)
+                                        <li>
+                                            <strong>{{ $purchase->receipt_no }}</strong> &middot; {{ $purchase->cashier_name }}<br>
+                                            <span>{{ $purchase->created_at->timezone(config('app.timezone'))->format('M d, Y · h:i A') }}</span><br>
+                                            @foreach($purchase->items as $purchasedItem)
+                                                {{ $purchasedItem->product_name }} × {{ $purchasedItem->quantity }}@if(! $loop->last), @endif
+                                            @endforeach
+                                        </li>
+                                    @endforeach
+                                </ul>
+                                <div class="bell-empty {{ ($recentPurchases ?? collect())->count() ? 'hidden' : '' }}" id="purchaseNotificationEmpty">No purchases yet.</div>
+                            </section>
+                        @endif
+                    </div>
                 </div>
             </div>
 
@@ -170,6 +201,10 @@ function toggleSidebar(force) {
         bellBtn.addEventListener('click', function (e) {
             e.stopPropagation();
             var open = bellDropdown.classList.toggle('open');
+            if (open) {
+                var badge = bellBtn.querySelector('.bell-badge');
+                if (badge) badge.remove();
+            }
             if (open) closeUser();
         });
     }
@@ -192,6 +227,92 @@ function toggleSidebar(force) {
         if (e.key === 'Escape') { closeBell(); closeUser(); }
     });
 })();
+
+function updateLowStockNotifications(data) {
+    var badge = document.querySelector('.bell-badge');
+    var bellBtn = document.getElementById('bellBtn');
+    var dropdown = document.getElementById('bellDropdown');
+    var list = document.getElementById('lowStockList');
+    var empty = document.getElementById('lowStockEmpty');
+    var purchaseList = document.getElementById('purchaseNotificationList');
+    var purchaseEmpty = document.getElementById('purchaseNotificationEmpty');
+    var notice = document.getElementById('bellPurchaseNotice');
+    var expandBtn = document.getElementById('bellExpandBtn');
+    var notificationList = document.getElementById('bellNotificationList');
+    var items = data.low_stock_items || [];
+    var purchasedLowStock = data.purchased_low_stock || [];
+
+    if (!dropdown || !bellBtn) return;
+
+    var totalCount = (data.low_stock_count || 0) + (data.purchase_count || 0);
+    if (totalCount > 0) {
+        if (!badge) {
+            badge = document.createElement('span');
+            badge.className = 'bell-badge';
+            bellBtn.appendChild(badge);
+        }
+        badge.textContent = totalCount;
+    } else if (badge) {
+        badge.remove();
+    }
+
+    if (list) {
+        list.replaceChildren();
+        items.forEach(function (item) {
+            var row = document.createElement('li');
+            row.textContent = item.name + ' · ' + item.stock + ' left · reorder at ' + item.reorder_point;
+            list.appendChild(row);
+        });
+        list.classList.toggle('hidden', items.length === 0);
+    }
+    if (empty) empty.classList.toggle('hidden', items.length > 0);
+
+    if (data.purchase_notification && purchaseList) {
+        var purchase = data.purchase_notification;
+        var purchaseRow = document.createElement('li');
+        var receipt = document.createElement('strong');
+        receipt.textContent = purchase.receipt_no;
+        purchaseRow.appendChild(receipt);
+        purchaseRow.append(' · ' + purchase.cashier_name);
+        purchaseRow.appendChild(document.createElement('br'));
+        purchaseRow.append(document.createTextNode(purchase.created_at));
+        purchaseRow.appendChild(document.createElement('br'));
+        purchaseRow.append(document.createTextNode(purchase.items.map(function (item) { return item.name + ' × ' + item.quantity; }).join(', ')));
+        purchaseList.prepend(purchaseRow);
+        purchaseList.classList.remove('hidden');
+        if (purchaseEmpty) purchaseEmpty.classList.add('hidden');
+    }
+
+    if (expandBtn && notificationList) {
+        expandBtn.textContent = 'Expand';
+        expandBtn.setAttribute('aria-expanded', 'false');
+        notificationList.classList.remove('expanded');
+    }
+
+    if (notice) {
+        if (data.purchase_notification) {
+            var purchase = data.purchase_notification;
+            var purchasedItems = purchase.items.map(function (item) { return item.name + ' × ' + item.quantity; }).join(', ');
+            notice.textContent = 'Purchase by ' + purchase.cashier_name + ': ' + purchasedItems + '.';
+            if (purchasedLowStock.length) notice.textContent += ' Low stock: ' + purchasedLowStock.join(', ') + '.';
+            notice.classList.remove('hidden');
+            dropdown.classList.add('open');
+        } else {
+            notice.textContent = '';
+            notice.classList.add('hidden');
+        }
+    }
+}
+
+var bellExpandBtn = document.getElementById('bellExpandBtn');
+var bellNotificationList = document.getElementById('bellNotificationList');
+if (bellExpandBtn && bellNotificationList) {
+    bellExpandBtn.addEventListener('click', function () {
+        var expanded = bellNotificationList.classList.toggle('expanded');
+        bellExpandBtn.textContent = expanded ? 'Collapse' : 'Expand';
+        bellExpandBtn.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+    });
+}
 </script>
 @stack('scripts')
 </body>

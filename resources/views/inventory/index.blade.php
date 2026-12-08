@@ -7,31 +7,26 @@
 <div class="page-head">
     <div class="tabs">
         <a href="{{ route('inventory.index', ['tab' => 'active']) }}" class="tab {{ $tab === 'active' ? 'active' : '' }}">
-            Active Products <span class="count">{{ $activeCount }}</span>
+            Product <span class="count">{{ $activeCount }}</span>
         </a>
-        @if($isAdmin)
-            <a href="{{ route('inventory.index', ['tab' => 'archived']) }}" class="tab {{ $tab === 'archived' ? 'active' : '' }}">
-                Archived <span class="count">{{ $archivedCount }}</span>
-            </a>
-        @endif
     </div>
 
-    @if($isAdmin)
-        <div class="page-actions">
-            <a href="{{ route('inventory.stock-history') }}" class="btn btn-outline">Stock History</a>
+    @if(auth()->user()?->isAdmin())
+        <div class="page-actions inventory-page-actions">
             <button type="button" class="btn btn-outline" onclick="openModal('categoriesModal')">+ Category</button>
+            <button type="button" class="btn btn-outline" onclick="openModal('archivedProductsModal')">Archive <span class="count">{{ $archivedCount }}</span></button>
             <button type="button" class="btn btn-primary" onclick="openAddProduct()">+ Add Product</button>
         </div>
     @endif
 </div>
 
 <div class="card mb-4">
-    <form method="GET" action="{{ route('inventory.index') }}" class="filter-card">
+    <form method="GET" action="{{ route('inventory.index') }}" class="filter-card" id="inventoryFilterForm">
         <input type="hidden" name="tab" value="{{ $tab }}">
         <div class="filter-field">
             <label for="search">Search</label>
             <input type="search" id="search" name="search" class="form-control"
-                   placeholder="Search by name or SKU..." value="{{ $search }}">
+                   placeholder="Search by name or product ID..." value="{{ $search }}">
         </div>
         <div class="filter-field" style="flex:0 1 200px;">
             <label for="category">Category</label>
@@ -67,7 +62,8 @@
                 <tr>
                     <th>Product Details</th>
                     <th>Category</th>
-                    <th class="num">Price</th>
+                    <th class="num">Unit Price</th>
+                    <th class="num">Selling Price</th>
                     <th class="num">Stock</th>
                     <th>Status</th>
                     @if($isAdmin)
@@ -80,9 +76,9 @@
                     <tr>
                         <td>
                             <span class="cell-main">{{ $product->name }}</span>
-                            <span class="cell-sub mono">{{ $product->sku }}</span>
                         </td>
                         <td>{{ $product->category->name ?? '—' }}</td>
+                        <td class="num">{{ format_peso($product->unit_price) }}</td>
                         <td class="num">{{ format_peso($product->selling_price) }}</td>
                         <td class="num">{{ number_format($product->stock) }}</td>
                         <td>
@@ -98,26 +94,14 @@
                             <td>
                                                                 <div class="action-group">
                                     @if($tab === 'archived')
-                                        <form method="POST" action="{{ route('inventory.restore', $product) }}" class="restore-form" style="margin:0;">
-                                            @csrf
-                                            <button type="submit" class="icon-btn" title="Restore" aria-label="Restore">
-                                                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
-                                            </button>
-                                        </form>
-                                        <button type="button" class="icon-btn" title="Edit" aria-label="Edit"
-                                                data-id="{{ $product->id }}"
-                                                data-name="{{ e($product->name) }}"
-                                                data-sku="{{ e($product->sku) }}"
-                                                data-category="{{ $product->category_id }}"
-                                                data-price="{{ number_format($product->selling_price / 100, 2, '.', '') }}"
-                                                data-cost="{{ $product->cost_price !== null ? number_format($product->cost_price / 100, 2, '.', '') : '' }}"
-                                                data-stock="{{ $product->stock }}"
-                                                data-reorder="{{ $product->reorder_point }}"
-                                                onclick="openEditProduct(this)">
-                                            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></svg>
+                                        <button type="button" class="icon-btn" title="Restore" aria-label="Restore {{ $product->name }}" data-restore-id="{{ $product->id }}" data-restore-name="{{ $product->name }}" data-restore-stock="{{ $product->stock }}" onclick="openRestoreProduct({{ $product->id }}, @js($product->name), {{ $product->stock }})">
+                                            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
                                         </button>
                                     @else
                                         <button type="button" class="icon-btn" title="Adjust Stock" aria-label="Adjust stock"
+                                                data-adjust-id="{{ $product->id }}"
+                                                data-adjust-name="{{ $product->name }}"
+                                                data-adjust-stock="{{ $product->stock }}"
                                                 onclick="openAdjustStock({{ $product->id }}, @js($product->name), {{ $product->stock }})">
                                             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 10h6"/><path d="m5 7-3 3 3 3"/><path d="M22 14h-6"/><path d="m19 11 3 3-3 3"/><path d="M8 4h8v4H8z"/><path d="M8 16h8v4H8z"/></svg>
                                         </button>
@@ -126,6 +110,7 @@
                                                 data-name="{{ e($product->name) }}"
                                                 data-sku="{{ e($product->sku) }}"
                                                 data-category="{{ $product->category_id }}"
+                                                data-unit-price="{{ number_format($product->unit_price / 100, 2, '.', '') }}"
                                                 data-price="{{ number_format($product->selling_price / 100, 2, '.', '') }}"
                                                 data-cost="{{ $product->cost_price !== null ? number_format($product->cost_price / 100, 2, '.', '') : '' }}"
                                                 data-stock="{{ $product->stock }}"
@@ -133,12 +118,9 @@
                                                 onclick="openEditProduct(this)">
                                             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></svg>
                                         </button>
-                                        <form method="POST" action="{{ route('inventory.archive', $product) }}" class="archive-form" style="margin:0;">
-                                            @csrf
-                                            <button type="submit" class="icon-btn" title="Archive" aria-label="Archive">
-                                                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/></svg>
-                                            </button>
-                                        </form>
+                                        <button type="button" class="icon-btn" title="Archive" aria-label="Archive {{ $product->name }}" onclick="openArchiveConfirm({{ $product->id }}, @js($product->name))">
+                                            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/></svg>
+                                        </button>
                                     @endif
                                 </div>
                             </td>
@@ -146,7 +128,7 @@
                     </tr>
                 @empty
                     <tr class="empty-row">
-                        <td colspan="{{ $isAdmin ? 6 : 5 }}">
+                        <td colspan="{{ $isAdmin ? 7 : 6 }}">
                             {{ $tab === 'archived' ? 'No archived products.' : 'No products found.' }}
                         </td>
                     </tr>
@@ -216,65 +198,44 @@
             <div class="alert-box"><ul>@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>
         @endif
 
-        <div class="wizard-progress"><div class="wizard-bar" id="addWizardBar" style="width:50%;"></div></div>
-
         <form method="POST" action="{{ route('inventory.store') }}" id="addProductForm">
             @csrf
             <input type="hidden" name="form_context" value="add">
-
-            <div class="wizard-step active" id="addStep1">
-                <div class="wizard-step-title">Step 1 of 2 ? Basics</div>
+            <div class="form-group">
+                <label for="add_product_id">Product ID</label>
+                <input type="text" id="add_product_id" class="form-control" value="Select a category" disabled>
+                <div class="hint">This ID is generated from the selected category.</div>
+            </div>
+            <div class="form-group">
+                <label for="add_name">Product Name *</label>
+                <input type="text" id="add_name" name="name" class="form-control" value="{{ old('form_context') === 'add' ? old('name') : '' }}" required maxlength="255" placeholder="e.g. Bottled Water 500ml">
+            </div>
+            <div class="form-group">
+                <label for="add_category_id">Category *</label>
+                <select id="add_category_id" name="category_id" class="form-select" required>
+                    <option value="">Select a category</option>
+                    @foreach($categories as $category)
+                        <option value="{{ $category->id }}" data-prefix="{{ $categoryProductIds[$category->id]['prefix'] }}" data-next-sequence="{{ $categoryProductIds[$category->id]['next_sequence'] }}" {{ old('form_context') === 'add' && (string)old('category_id') === (string)$category->id ? 'selected' : '' }}>{{ $category->name }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div class="form-row">
                 <div class="form-group">
-                    <label for="add_name">Product Name *</label>
-                    <input type="text" id="add_name" name="name" class="form-control" value="{{ old('form_context') === 'add' ? old('name') : '' }}" required maxlength="255" placeholder="e.g. Bottled Water 500ml">
+                    <label for="add_unit_price">Unit Price (₱) *</label>
+                    <input type="number" id="add_unit_price" name="unit_price" class="form-control" value="{{ old('form_context') === 'add' ? old('unit_price') : '' }}" required min="0" step="0.01" placeholder="0.00">
                 </div>
                 <div class="form-group">
-                    <label for="add_sku">SKU</label>
-                    <input type="text" id="add_sku" name="sku" class="form-control" value="{{ old('form_context') === 'add' ? old('sku') : '' }}" maxlength="100" placeholder="Auto-generated if left blank">
-                    <div class="hint">Leave blank to auto-generate a SKU.</div>
-                </div>
-                <div class="form-group">
-                    <label for="add_category_id">Category *</label>
-                    <select id="add_category_id" name="category_id" class="form-select" required>
-                        <option value="">Select a category</option>
-                        @foreach($categories as $category)
-                            <option value="{{ $category->id }}" {{ old('form_context') === 'add' && (string)old('category_id') === (string)$category->id ? 'selected' : '' }}>{{ $category->name }}</option>
-                        @endforeach
-                    </select>
-                </div>
-                <div class="form-group">
-                    <label for="add_price">Selling Price (?) *</label>
+                    <label for="add_price">Selling Price (₱) *</label>
                     <input type="number" id="add_price" name="price" class="form-control" value="{{ old('form_context') === 'add' ? old('price') : '' }}" required min="0" step="0.01" placeholder="0.00">
-                    <div class="hint">Enter the price in pesos, e.g. 25.00</div>
-                </div>
-                <div class="wizard-actions">
-                    <button type="button" class="btn btn-outline" onclick="closeModal('addProductModal')">Cancel</button>
-                    <button type="button" class="btn btn-primary" onclick="goToAddStep(2)">Next: Inventory &rarr;</button>
                 </div>
             </div>
-
-            <div class="wizard-step" id="addStep2">
-                <div class="wizard-step-title">Step 2 of 2 ? Inventory</div>
-                <div class="form-group">
-                    <label for="add_cost_price">Cost Price (?)</label>
-                    <input type="number" id="add_cost_price" name="cost_price" class="form-control" value="{{ old('form_context') === 'add' ? old('cost_price') : '' }}" min="0" step="0.01" placeholder="0.00">
-                    <div class="hint">Used to compute profit. Leave blank if unknown.</div>
-                </div>
-                <div class="form-row">
-                    <div class="form-group">
-                        <label for="add_stock">Stock Quantity</label>
-                        <input type="number" id="add_stock" name="stock" class="form-control" value="{{ old('form_context') === 'add' ? old('stock', 0) : 0 }}" min="0" step="1">
-                    </div>
-                    <div class="form-group">
-                        <label for="add_reorder_point">Reorder Point</label>
-                        <input type="number" id="add_reorder_point" name="reorder_point" class="form-control" value="{{ old('form_context') === 'add' ? old('reorder_point', 5) : 5 }}" min="0" step="1">
-                    </div>
-                </div>
-                <div class="hint" style="margin-top:-6px;margin-bottom:14px;">A low stock alert is shown when stock reaches the reorder point.</div>
-                <div class="wizard-actions">
-                    <button type="button" class="btn btn-outline" onclick="goToAddStep(1)">&larr; Back</button>
-                    <button type="submit" class="btn btn-primary">Save Product</button>
-                </div>
+            <div class="form-group">
+                <label for="add_stock">Stock Quantity *</label>
+                <input type="number" id="add_stock" name="stock" class="form-control" value="{{ old('form_context') === 'add' ? old('stock', 0) : 0 }}" required min="0" step="1">
+            </div>
+            <div class="modal-actions">
+                <button type="button" class="btn btn-outline" onclick="closeModal('addProductModal')">Cancel</button>
+                <button type="submit" class="btn btn-primary">Save Product</button>
             </div>
         </form>
     </div>
@@ -291,67 +252,131 @@
             <div class="alert-box"><ul>@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>
         @endif
 
-        <div class="wizard-progress"><div class="wizard-bar" id="editWizardBar" style="width:50%;"></div></div>
-
         <form method="POST" id="editProductForm" action="">
             @csrf
             @method('PUT')
             <input type="hidden" name="form_context" value="edit">
             <input type="hidden" name="product_id" id="edit_product_id" value="{{ old('form_context') === 'edit' ? old('product_id') : '' }}">
-
-            <div class="wizard-step active" id="editStep1">
-                <div class="wizard-step-title">Step 1 of 2 ? Basics</div>
+            <div class="form-group">
+                <label for="edit_product_id_preview">Product ID</label>
+                <input type="text" id="edit_product_id_preview" class="form-control" value="" disabled>
+                <div class="hint">The ID follows the selected category.</div>
+            </div>
+            <div class="form-group">
+                <label for="edit_name">Product Name *</label>
+                <input type="text" id="edit_name" class="form-control" value="" readonly>
+            </div>
+            <div class="form-group">
+                <label for="edit_category_id">Category *</label>
+                <select id="edit_category_id" class="form-select" disabled>
+                    @foreach($categories as $category)
+                        <option value="{{ $category->id }}" data-prefix="{{ $categoryProductIds[$category->id]['prefix'] }}" data-next-sequence="{{ $categoryProductIds[$category->id]['next_sequence'] }}" {{ old('form_context') === 'edit' && (string)old('category_id') === (string)$category->id ? 'selected' : '' }}>{{ $category->name }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div class="form-row">
                 <div class="form-group">
-                    <label for="edit_name">Product Name *</label>
-                    <input type="text" id="edit_name" name="name" class="form-control" value="{{ old('form_context') === 'edit' ? old('name') : '' }}" required maxlength="255">
+                    <label for="edit_unit_price">Unit Price (₱) *</label>
+                    <input type="number" id="edit_unit_price" name="unit_price" class="form-control" value="" required min="0" step="0.01">
                 </div>
                 <div class="form-group">
-                    <label for="edit_sku">SKU</label>
-                    <input type="text" id="edit_sku" name="sku" class="form-control" value="{{ old('form_context') === 'edit' ? old('sku') : '' }}" maxlength="100">
-                </div>
-                <div class="form-group">
-                    <label for="edit_category_id">Category *</label>
-                    <select id="edit_category_id" name="category_id" class="form-select" required>
-                        @foreach($categories as $category)
-                            <option value="{{ $category->id }}" {{ old('form_context') === 'edit' && (string)old('category_id') === (string)$category->id ? 'selected' : '' }}>{{ $category->name }}</option>
-                        @endforeach
-                    </select>
-                </div>
-                <div class="form-group">
-                    <label for="edit_price">Selling Price (?) *</label>
+                    <label for="edit_price">Selling Price (₱) *</label>
                     <input type="number" id="edit_price" name="price" class="form-control" value="{{ old('form_context') === 'edit' ? old('price') : '' }}" required min="0" step="0.01">
                 </div>
-                <div class="wizard-actions">
-                    <button type="button" class="btn btn-outline" onclick="closeModal('editProductModal')">Cancel</button>
-                    <button type="button" class="btn btn-primary" onclick="goToEditStep(2)">Next: Inventory &rarr;</button>
-                </div>
             </div>
-
-            <div class="wizard-step" id="editStep2">
-                <div class="wizard-step-title">Step 2 of 2 ? Inventory</div>
-                <div class="form-group">
-                    <label for="edit_cost_price">Cost Price (?)</label>
-                    <input type="number" id="edit_cost_price" name="cost_price" class="form-control" value="{{ old('form_context') === 'edit' ? old('cost_price') : '' }}" min="0" step="0.01">
-                    <div class="hint">Used to compute profit. Leave blank if unknown.</div>
-                </div>
-                <div class="form-row">
-                    <div class="form-group">
-                        <label for="edit_stock">Stock Quantity</label>
-                        <input type="number" id="edit_stock" name="stock" class="form-control" value="{{ old('form_context') === 'edit' ? old('stock') : '' }}" min="0" step="1">
-                    </div>
-                    <div class="form-group">
-                        <label for="edit_reorder_point">Reorder Point</label>
-                        <input type="number" id="edit_reorder_point" name="reorder_point" class="form-control" value="{{ old('form_context') === 'edit' ? old('reorder_point') : '' }}" min="0" step="1">
-                    </div>
-                </div>
-                <div class="hint" style="margin-top:-6px;margin-bottom:14px;">A low stock alert is shown when stock reaches the reorder point.</div>
-                <div class="wizard-actions">
-                    <button type="button" class="btn btn-outline" onclick="goToEditStep(1)">&larr; Back</button>
-                    <button type="submit" class="btn btn-primary">Save Changes</button>
-                </div>
+            <div class="modal-actions">
+                <button type="button" class="btn btn-outline" onclick="closeModal('editProductModal')">Cancel</button>
+                <button type="submit" class="btn btn-primary">Save Changes</button>
             </div>
         </form>
     </div>
+</div>
+
+{{-- Archived products modal --}}
+<div class="modal-backdrop" id="archivedProductsModal" role="dialog" aria-modal="true" aria-labelledby="archivedProductsTitle" onclick="if(event.target === this) closeModal('archivedProductsModal')">
+    <section class="modal modal-wide archived-products-modal">
+        <button type="button" class="close-x" onclick="closeModal('archivedProductsModal')" aria-label="Close">&times;</button>
+        <h2 id="archivedProductsTitle">Archived Products</h2>
+        <p class="modal-sub">Restore a product and set its stock quantity.</p>
+        @if($archivedProducts->isNotEmpty())
+            <div class="table-wrap archived-products-table">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Product</th>
+                            <th>Category</th>
+                            <th class="num">Current Stock</th>
+                            <th>Action</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach($archivedProducts as $archivedProduct)
+                            <tr>
+                                <td><strong>{{ $archivedProduct->name }}</strong></td>
+                                <td>{{ $archivedProduct->category?->name ?? '—' }}</td>
+                                <td class="num">{{ number_format($archivedProduct->stock) }}</td>
+                                <td>
+                                    <button type="button" class="btn btn-outline btn-sm" data-restore-id="{{ $archivedProduct->id }}" data-restore-name="{{ $archivedProduct->name }}" data-restore-stock="{{ $archivedProduct->stock }}" onclick="openRestoreProduct({{ $archivedProduct->id }}, @js($archivedProduct->name), {{ $archivedProduct->stock }})">Restore</button>
+                                </td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+        @else
+            <p class="muted mb-0">There are no archived products.</p>
+        @endif
+        <div class="modal-actions">
+            <button type="button" class="btn btn-outline" onclick="closeModal('archivedProductsModal')">Close</button>
+        </div>
+    </section>
+</div>
+
+{{-- Archive confirmation modal --}}
+<div class="modal-backdrop" id="archiveConfirmModal" role="dialog" aria-modal="true" aria-labelledby="archiveConfirmTitle" onclick="if(event.target === this) closeModal('archiveConfirmModal')">
+    <section class="modal archive-confirm-modal">
+        <div class="archive-confirm-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/></svg>
+        </div>
+        <button type="button" class="close-x" onclick="closeModal('archiveConfirmModal')" aria-label="Close">&times;</button>
+        <h2 id="archiveConfirmTitle">Archive this product?</h2>
+        <p class="modal-sub">The product will be moved to Archived. You can restore it later.</p>
+        <div class="archive-product-name" id="archiveProductName"></div>
+        <form method="POST" id="archiveProductForm" action="">
+            @csrf
+            <div class="modal-actions">
+                <button type="button" class="btn btn-outline" onclick="closeModal('archiveConfirmModal')">Cancel</button>
+                <button type="submit" class="btn btn-danger">Archive Product</button>
+            </div>
+        </form>
+    </section>
+</div>
+
+{{-- Restore stock modal --}}
+<div class="modal-backdrop" id="restoreProductModal" role="dialog" aria-modal="true" aria-labelledby="restoreProductTitle" onclick="if(event.target === this) closeModal('restoreProductModal')">
+    <section class="modal">
+        <button type="button" class="close-x" onclick="closeModal('restoreProductModal')" aria-label="Close">&times;</button>
+        <h2 id="restoreProductTitle">Restore Product</h2>
+        <p class="modal-sub">Set the stock quantity to put back into inventory for <strong id="restoreProductName"></strong>.</p>
+        @if(session('modal') === 'restore' && $errors->any())
+            <div class="alert-box"><ul>@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>
+        @endif
+        <form method="POST" id="restoreProductForm" action="">
+            @csrf
+            <div class="form-group">
+                <label for="restoreCurrentStock">Current archived stock</label>
+                <input type="number" id="restoreCurrentStock" class="form-control" readonly>
+            </div>
+            <div class="form-group">
+                <label for="restoreStock">Stock quantity after restore</label>
+                <input type="number" id="restoreStock" name="stock" class="form-control" required min="0" step="1" value="{{ session('modal') === 'restore' ? old('stock') : '' }}">
+            </div>
+            <div class="modal-actions">
+                <button type="button" class="btn btn-outline" onclick="closeModal('restoreProductModal')">Cancel</button>
+                <button type="submit" class="btn btn-primary">Restore Product</button>
+            </div>
+        </form>
+    </section>
 </div>
 
 {{-- Adjust Stock modal --}}
@@ -359,14 +384,20 @@
     <div class="modal">
         <button type="button" class="close-x" onclick="closeModal('adjustStockModal')" aria-label="Close">&times;</button>
         <h2 id="adjustStockTitle">Adjust Stock</h2>
-        <p class="modal-sub"><span id="adjustProductName"></span> ? Current stock: <strong id="adjustCurrentStock"></strong></p>
+        <p class="modal-sub"><span id="adjustProductName"></span></p>
         <form method="POST" id="adjustStockForm" action="">
             @csrf
-            <div class="form-group">
-                <label for="adjustQty">Quantity Change</label>
-                <input type="number" id="adjustQty" name="qty_change" class="form-control" required step="1" placeholder="e.g. 10 or -5">
-                <div class="hint">Use a positive number to add stock, a negative number to remove stock.</div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label for="adjustCurrentStock">Current Stock</label>
+                    <input type="number" id="adjustCurrentStock" class="form-control" readonly>
+                </div>
+                <div class="form-group">
+                    <label for="adjustQty">Quantity Change</label>
+                    <input type="number" id="adjustQty" name="qty_change" class="form-control" required step="1" placeholder="e.g. 10 or -5">
+                </div>
             </div>
+            <div class="hint" style="margin-top:-8px;margin-bottom:14px;">Enter how many units to add or remove. Use a positive number to add, or a negative number to remove.</div>
             <div class="form-group">
                 <label for="adjustNote">Note / Reason</label>
                 <input type="text" id="adjustNote" name="note" class="form-control" placeholder="e.g. Delivery received" maxlength="255">
@@ -391,101 +422,180 @@ document.querySelectorAll('.modal-backdrop').forEach(function (backdrop) {
     });
 });
 
-function showWizardStep(prefix, step) {
-    var s1 = document.getElementById(prefix + 'Step1');
-    var s2 = document.getElementById(prefix + 'Step2');
-    var bar = document.getElementById(prefix + 'WizardBar');
-    if (s1) s1.classList.toggle('active', step === 1);
-    if (s2) s2.classList.toggle('active', step === 2);
-    if (bar) bar.style.width = step === 1 ? '50%' : '100%';
-}
-
-function validateProductStep(prefix) {
-    var name = document.getElementById(prefix + '_name');
-    var category = document.getElementById(prefix + '_category_id');
-    var price = document.getElementById(prefix + '_price');
-    if (!name.value.trim()) { name.focus(); name.reportValidity(); return false; }
-    if (!category.value) { category.focus(); category.reportValidity(); return false; }
-    if (price.value === '' || parseFloat(price.value) < 0) { price.focus(); price.reportValidity(); return false; }
-    return true;
-}
-
 function openAddProduct() {
     var form = document.getElementById('addProductForm');
     if (form && '{{ old('form_context') }}' !== 'add') form.reset();
-    showWizardStep('add', 1);
+    updateGeneratedProductId();
+    validateSellingPrice(document.getElementById('add_unit_price'), document.getElementById('add_price'));
     openModal('addProductModal');
 }
-function goToAddStep(step) {
-    if (step === 2 && !validateProductStep('add')) return;
-    showWizardStep('add', step);
+
+function updateGeneratedProductId() {
+    var categorySelect = document.getElementById('add_category_id');
+    var productIdInput = document.getElementById('add_product_id');
+    var selectedCategory = categorySelect.options[categorySelect.selectedIndex];
+
+    if (!selectedCategory || !selectedCategory.value) {
+        productIdInput.value = 'Select a category';
+        return;
+    }
+
+    var prefix = selectedCategory.dataset.prefix;
+    var sequence = selectedCategory.dataset.nextSequence;
+    productIdInput.value = prefix + '-' + String(sequence).padStart(4, '0');
 }
+
+document.getElementById('add_category_id').addEventListener('change', updateGeneratedProductId);
+updateGeneratedProductId();
+
+function updateGeneratedEditProductId() {
+    var categorySelect = document.getElementById('edit_category_id');
+    var productIdInput = document.getElementById('edit_product_id_preview');
+    var selectedCategory = categorySelect.options[categorySelect.selectedIndex];
+
+    if (!selectedCategory) {
+        productIdInput.value = '';
+        return;
+    }
+
+    if (categorySelect.value === categorySelect.dataset.originalCategory && productIdInput.dataset.currentId) {
+        productIdInput.value = productIdInput.dataset.currentId;
+        return;
+    }
+
+    productIdInput.value = selectedCategory.dataset.prefix + '-' + String(selectedCategory.dataset.nextSequence).padStart(4, '0');
+}
+
+document.getElementById('edit_category_id').addEventListener('change', updateGeneratedEditProductId);
+
+function validateSellingPrice(unitPriceInput, sellingPriceInput) {
+    var unitPrice = parseFloat(unitPriceInput.value);
+    var sellingPrice = parseFloat(sellingPriceInput.value);
+    sellingPriceInput.min = unitPriceInput.value || '0';
+    sellingPriceInput.setCustomValidity(
+        Number.isFinite(unitPrice) && Number.isFinite(sellingPrice) && sellingPrice < unitPrice
+            ? 'Selling Price cannot be lower than Unit Price.'
+            : ''
+    );
+}
+
+[['add_unit_price', 'add_price'], ['edit_unit_price', 'edit_price']].forEach(function (fieldIds) {
+    var unitPriceInput = document.getElementById(fieldIds[0]);
+    var sellingPriceInput = document.getElementById(fieldIds[1]);
+    [unitPriceInput, sellingPriceInput].forEach(function (input) {
+        input.addEventListener('input', function () {
+            validateSellingPrice(unitPriceInput, sellingPriceInput);
+        });
+    });
+});
+validateSellingPrice(document.getElementById('add_unit_price'), document.getElementById('add_price'));
+validateSellingPrice(document.getElementById('edit_unit_price'), document.getElementById('edit_price'));
 
 function openEditProduct(btn) {
     var d = btn.dataset;
-    document.getElementById('editProductTitle').textContent = 'Edit Product ? ' + d.name;
+    document.getElementById('editProductTitle').textContent = 'Edit Product · ' + d.name;
     document.getElementById('editProductForm').action = "{{ route('inventory.update', ['product' => '__ID__']) }}".replace('__ID__', d.id);
     document.getElementById('edit_product_id').value = d.id;
     document.getElementById('edit_name').value = d.name || '';
-    document.getElementById('edit_sku').value = d.sku || '';
-    document.getElementById('edit_category_id').value = d.category || '';
+    var categorySelect = document.getElementById('edit_category_id');
+    categorySelect.value = d.category || '';
+    categorySelect.dataset.originalCategory = d.category || '';
+    document.getElementById('edit_product_id_preview').dataset.currentId = d.sku || '';
+    document.getElementById('edit_unit_price').value = d.unitPrice || '';
     document.getElementById('edit_price').value = d.price || '';
-    document.getElementById('edit_cost_price').value = d.cost || '';
-    document.getElementById('edit_stock').value = d.stock || 0;
-    document.getElementById('edit_reorder_point').value = d.reorder || 0;
-    showWizardStep('edit', 1);
+    updateGeneratedEditProductId();
+    validateSellingPrice(document.getElementById('edit_unit_price'), document.getElementById('edit_price'));
     openModal('editProductModal');
 }
-function goToEditStep(step) {
-    if (step === 2 && !validateProductStep('edit')) return;
-    showWizardStep('edit', step);
+
+function openArchiveConfirm(productId, productName) {
+    document.getElementById('archiveProductName').textContent = productName;
+    document.getElementById('archiveProductForm').action = "{{ route('inventory.archive', ['product' => '__ID__']) }}".replace('__ID__', productId);
+    openModal('archiveConfirmModal');
+}
+
+function openRestoreProduct(productId, productName, currentStock) {
+    document.getElementById('restoreProductName').textContent = productName;
+    document.getElementById('restoreCurrentStock').value = currentStock;
+    document.getElementById('restoreStock').value = currentStock;
+    document.getElementById('restoreProductForm').action = "{{ route('inventory.restore', ['product' => '__ID__']) }}".replace('__ID__', productId);
+    openModal('restoreProductModal');
 }
 
 function openAdjustStock(productId, productName, currentStock) {
     document.getElementById('adjustProductName').textContent = productName;
-    document.getElementById('adjustCurrentStock').textContent = currentStock;
+    document.getElementById('adjustCurrentStock').value = currentStock;
     document.getElementById('adjustStockForm').action = "{{ route('inventory.adjust-stock', ['product' => '__ID__']) }}".replace('__ID__', productId);
     document.getElementById('adjustQty').value = '';
     document.getElementById('adjustNote').value = '';
     openModal('adjustStockModal');
 }
 
-document.querySelectorAll('.archive-form').forEach(function (form) {
-    form.addEventListener('submit', function (e) {
-        if (!confirm('Are you sure you want to archive this product?')) e.preventDefault();
+var inventoryFilterForm = document.getElementById('inventoryFilterForm');
+if (inventoryFilterForm) {
+    var inventorySearchInput = document.getElementById('search');
+    var inventoryFilterTimer;
+
+    if (inventorySearchInput) {
+        inventorySearchInput.addEventListener('input', function () {
+            window.clearTimeout(inventoryFilterTimer);
+            inventoryFilterTimer = window.setTimeout(function () {
+                inventoryFilterForm.requestSubmit();
+            }, 300);
+        });
+    }
+
+    ['category', 'stock'].forEach(function (filterId) {
+        var filter = document.getElementById(filterId);
+        if (filter) {
+            filter.addEventListener('change', function () {
+                inventoryFilterForm.requestSubmit();
+            });
+        }
     });
-});
-document.querySelectorAll('.restore-form').forEach(function (form) {
-    form.addEventListener('submit', function (e) {
-        if (!confirm('Are you sure you want to restore this product?')) e.preventDefault();
-    });
-});
+}
 
 (function () {
     var modal = @json(session('modal'));
     var ctx = @json(old('form_context'));
     var editId = @json(session('edit_product_id'));
+    var restoreId = @json(session('restore_product_id'));
 
     if (modal === 'add' || ctx === 'add') {
-        showWizardStep('add', ({{ $errors->has('cost_price') || $errors->has('stock') || $errors->has('reorder_point') ? 'true' : 'false' }} && ctx === 'add') ? 2 : 1);
         openModal('addProductModal');
     }
     if (modal === 'edit' || ctx === 'edit') {
         var id = editId || @json(old('product_id'));
         if (id) {
-            document.getElementById('editProductForm').action = "{{ route('inventory.update', ['product' => '__ID__']) }}".replace('__ID__', id);
-            document.getElementById('editProductTitle').textContent = 'Edit Product';
+            var editButton = document.querySelector('[data-id="' + id + '"]');
+            if (editButton) {
+                openEditProduct(editButton);
+                document.getElementById('edit_price').value = @json(old('price')) || editButton.dataset.price;
+                validateSellingPrice(document.getElementById('edit_unit_price'), document.getElementById('edit_price'));
+            }
         }
-        showWizardStep('edit', ({{ $errors->has('cost_price') || $errors->has('stock') || $errors->has('reorder_point') ? 'true' : 'false' }} && ctx === 'edit') ? 2 : 1);
         openModal('editProductModal');
     }
     if (modal === 'categories' || ctx === 'category_create' || ctx === 'category_rename') {
         openModal('categoriesModal');
     }
+    if (modal === 'restore' && restoreId) {
+        var restoreButton = document.querySelector('[data-restore-id="' + restoreId + '"]');
+        if (restoreButton) {
+            openRestoreProduct(restoreId, restoreButton.dataset.restoreName, restoreButton.dataset.restoreStock);
+            document.getElementById('restoreStock').value = @json(old('stock')) || restoreButton.dataset.restoreStock;
+        }
+    }
     if (@json(request('open')) === 'add') { openAddProduct(); }
     if (@json(request('edit'))) {
         var btn = document.querySelector('[data-id="' + @json(request('edit')) + '"]');
         if (btn) openEditProduct(btn);
+    }
+    if (@json(request('adjust'))) {
+        var adjustButton = document.querySelector('[data-adjust-id="' + @json(request('adjust')) + '"]');
+        if (adjustButton) {
+            openAdjustStock(adjustButton.dataset.adjustId, adjustButton.dataset.adjustName, adjustButton.dataset.adjustStock);
+        }
     }
 })();
 </script>

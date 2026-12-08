@@ -49,6 +49,7 @@ class ProductSeeder extends Seeder
                 'barcode' => $barcode !== '' ? $barcode : null,
                 'category_id' => Category::where('name', $category)->firstOrFail()->id,
                 'cost_price' => $cost,
+                'unit_price' => $price,
                 'selling_price' => $price,
                 'stock' => $stock,
                 'reorder_point' => $reorder,

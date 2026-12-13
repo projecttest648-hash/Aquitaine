@@ -14,7 +14,8 @@
     @if(auth()->user()?->isAdmin())
         <div class="page-actions inventory-page-actions">
             <button type="button" class="btn btn-outline" onclick="openModal('categoriesModal')">+ Category</button>
-            <button type="button" class="btn btn-outline" onclick="openModal('archivedProductsModal')">Archive <span class="count">{{ $archivedCount }}</span></button>
+            <button type="button" class="btn btn-outline" onclick="openModal('archivedProductsModal')">Product Archive <span class="count">{{ $archivedCount }}</span></button>
+            <button type="button" class="btn btn-outline" onclick="openModal('archivedCategoriesModal')">Category Archive <span class="count">{{ $archivedCategoryCount }}</span></button>
             <button type="button" class="btn btn-primary" onclick="openAddProduct()">+ Add Product</button>
         </div>
     @endif
@@ -32,7 +33,7 @@
             <label for="category">Category</label>
             <select id="category" name="category" class="form-select">
                 <option value="">All Categories</option>
-                @foreach($categories as $category)
+                @foreach($filterCategories as $category)
                     <option value="{{ $category->id }}" {{ (string) $categoryFilter === (string) $category->id ? 'selected' : '' }}>{{ $category->name }}</option>
                 @endforeach
             </select>
@@ -60,8 +61,13 @@
         <table>
             <thead>
                 <tr>
+                    @if($isAdmin)
+                        <th><input type="checkbox" class="inventory-select-all" aria-label="Select all products on this page"></th>
+                    @endif
                     <th>Product Details</th>
                     <th>Category</th>
+                    <th>Volume</th>
+                    <th>Expiration Date</th>
                     <th class="num">Unit Price</th>
                     <th class="num">Selling Price</th>
                     <th class="num">Stock</th>
@@ -74,10 +80,15 @@
             <tbody>
                 @forelse($products as $product)
                     <tr>
+                        @if($isAdmin)
+                            <td><input type="checkbox" class="inventory-row-select" value="{{ $product->id }}" aria-label="Select {{ $product->name }}"></td>
+                        @endif
                         <td>
                             <span class="cell-main">{{ $product->name }}</span>
                         </td>
                         <td>{{ $product->category->name ?? '—' }}</td>
+                        <td>{{ $product->volume_amount !== null && $product->volume_unit ? rtrim(rtrim(number_format((float) $product->volume_amount, 2, '.', ''), '0'), '.').' '.$product->volume_unit : '-' }}</td>
+                        <td>{{ $product->expires_at?->format('M d, Y') ?? '—' }}</td>
                         <td class="num">{{ format_peso($product->unit_price) }}</td>
                         <td class="num">{{ format_peso($product->selling_price) }}</td>
                         <td class="num">{{ number_format($product->stock) }}</td>
@@ -94,9 +105,15 @@
                             <td>
                                                                 <div class="action-group">
                                     @if($tab === 'archived')
-                                        <button type="button" class="icon-btn" title="Restore" aria-label="Restore {{ $product->name }}" data-restore-id="{{ $product->id }}" data-restore-name="{{ $product->name }}" data-restore-stock="{{ $product->stock }}" onclick="openRestoreProduct({{ $product->id }}, @js($product->name), {{ $product->stock }})">
-                                            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
-                                        </button>
+                                        @if($product->category_archived)
+                                            <button type="button" class="icon-btn" title="Restore from Category Archive" aria-label="Restore {{ $product->name }} with its category" onclick="openModal('archivedCategoriesModal')">
+                                                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+                                            </button>
+                                        @else
+                                            <button type="button" class="icon-btn" title="Restore" aria-label="Restore {{ $product->name }}" data-restore-id="{{ $product->id }}" data-restore-name="{{ $product->name }}" data-restore-stock="{{ $product->stock }}" data-restore-expires-at="{{ $product->expires_at?->format('Y-m-d') ?? '' }}" data-restore-expired="{{ $product->expires_at && $product->expires_at->toDateString() < today()->toDateString() ? 'true' : 'false' }}" onclick="openRestoreProduct({{ $product->id }}, @js($product->name), {{ $product->stock }}, this.dataset.restoreExpiresAt, this.dataset.restoreExpired === 'true')">
+                                                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+                                            </button>
+                                        @endif
                                     @else
                                         <button type="button" class="icon-btn" title="Adjust Stock" aria-label="Adjust stock"
                                                 data-adjust-id="{{ $product->id }}"
@@ -112,6 +129,7 @@
                                                 data-category="{{ $product->category_id }}"
                                                 data-unit-price="{{ number_format($product->unit_price / 100, 2, '.', '') }}"
                                                 data-price="{{ number_format($product->selling_price / 100, 2, '.', '') }}"
+                                                data-expires-at="{{ $product->expires_at?->format('Y-m-d') ?? '' }}"
                                                 data-cost="{{ $product->cost_price !== null ? number_format($product->cost_price / 100, 2, '.', '') : '' }}"
                                                 data-stock="{{ $product->stock }}"
                                                 data-reorder="{{ $product->reorder_point }}"
@@ -128,7 +146,7 @@
                     </tr>
                 @empty
                     <tr class="empty-row">
-                        <td colspan="{{ $isAdmin ? 7 : 6 }}">
+                        <td colspan="{{ $isAdmin ? 10 : 8 }}">
                             {{ $tab === 'archived' ? 'No archived products.' : 'No products found.' }}
                         </td>
                     </tr>
@@ -136,6 +154,9 @@
             </tbody>
         </table>
     </div>
+    @if($isAdmin)
+        <p id="inventorySelectedCount" class="info-line" aria-live="polite" hidden></p>
+    @endif
     @include('components.pagination', ['paginator' => $products])
 </div>
 
@@ -144,9 +165,9 @@
     <div class="modal modal-wide">
         <button type="button" class="close-x" onclick="closeModal('categoriesModal')" aria-label="Close">&times;</button>
         <h2 id="categoriesModalTitle">Manage Categories</h2>
-        <p class="modal-sub">Add or rename product categories. Categories in use cannot be deleted.</p>
+        <p class="modal-sub">Add a category, rename it in a separate window, or delete it and move it with its products to Category Archive.</p>
 
-        @if($errors->any() && (old('form_context') === 'category_create' || old('form_context') === 'category_rename'))
+        @if($errors->has('category') || ($errors->any() && (old('form_context') === 'category_create' || old('form_context') === 'category_rename')))
             <div class="alert-box"><ul>@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>
         @endif
         <form method="POST" action="{{ route('inventory.categories.store') }}" class="mb-4">
@@ -165,15 +186,10 @@
         @if($categories->count() > 0)
             <ul class="list-plain" style="max-height:320px;overflow-y:auto;padding-right:4px;">
                 @foreach($categories as $category)
-                    <li style="padding:8px 0;">
-                        <form method="POST" action="{{ route('inventory.categories.update', $category) }}" style="display:flex;gap:10px;flex:1;align-items:center;margin:0;">
-                            @csrf
-                            @method('PUT')
-                            <input type="hidden" name="form_context" value="category_rename">
-                            <input type="hidden" name="category_id" value="{{ $category->id }}">
-                            <input type="text" name="name" class="form-control" value="{{ old('form_context') === 'category_rename' && (string)old('category_id') === (string)$category->id ? old('name') : $category->name }}" required maxlength="100" aria-label="Category name">
-                            <button type="submit" class="btn btn-outline btn-sm" style="flex-shrink:0;">Save</button>
-                        </form>
+                    <li style="display:flex;gap:10px;align-items:center;padding:8px 0;">
+                        <span style="flex:1;">{{ $category->name }}</span>
+                        <button type="button" class="btn btn-outline btn-sm" data-rename-category-id="{{ $category->id }}" data-name="{{ $category->name }}" onclick="openRenameCategory({{ $category->id }}, @js($category->name))">Rename</button>
+                        <button type="button" class="btn btn-danger-outline btn-sm" onclick="openArchiveCategory({{ $category->id }}, @js($category->name), {{ $category->active_products_count }})">Delete</button>
                     </li>
                 @endforeach
             </ul>
@@ -185,6 +201,52 @@
             <button type="button" class="btn btn-outline" onclick="closeModal('categoriesModal')">Close</button>
         </div>
     </div>
+</div>
+
+{{-- Rename category modal --}}
+<div class="modal-backdrop" id="renameCategoryModal" role="dialog" aria-modal="true" aria-labelledby="renameCategoryTitle" onclick="if(event.target === this) closeModal('renameCategoryModal')">
+    <section class="modal" style="max-width:480px;">
+        <button type="button" class="close-x" onclick="closeModal('renameCategoryModal')" aria-label="Close">&times;</button>
+        <h2 id="renameCategoryTitle">Rename Category</h2>
+        <p class="modal-sub">Enter the new name for <strong id="renameCategoryCurrentName"></strong>.</p>
+        <form method="POST" id="renameCategoryForm" action="">
+            @csrf
+            @method('PUT')
+            <input type="hidden" name="form_context" value="category_rename">
+            <input type="hidden" name="category_id" id="renameCategoryId" value="{{ old('category_id') }}">
+            <div class="form-group">
+                <label for="renameCategoryName">New category name</label>
+                <input type="text" id="renameCategoryName" name="name" class="form-control" value="{{ old('form_context') === 'category_rename' ? old('name') : '' }}" required maxlength="100">
+                @if(old('form_context') === 'category_rename')
+                    @error('name')<div class="field-error">{{ $message }}</div>@enderror
+                @endif
+            </div>
+            <div class="modal-actions">
+                <button type="button" class="btn btn-outline" onclick="closeModal('renameCategoryModal')">Cancel</button>
+                <button type="submit" class="btn btn-primary">Save New Name</button>
+            </div>
+        </form>
+    </section>
+</div>
+
+{{-- Confirm category archive modal --}}
+<div class="modal-backdrop" id="archiveCategoryConfirmModal" role="dialog" aria-modal="true" aria-labelledby="archiveCategoryConfirmTitle" onclick="if(event.target === this) closeModal('archiveCategoryConfirmModal')">
+    <section class="modal archive-confirm-modal">
+        <button type="button" class="close-x" onclick="closeModal('archiveCategoryConfirmModal')" aria-label="Close">&times;</button>
+        <div class="archive-confirm-icon" aria-hidden="true">!</div>
+        <h2 id="archiveCategoryConfirmTitle">Delete this category?</h2>
+        <p class="modal-sub">The category and all its active products will be moved to Category Archive. You can restore them later with their current stock.</p>
+        <div class="archive-product-name" id="archiveCategoryName"></div>
+        <p class="modal-sub"><strong id="archiveCategoryProductCount">0</strong> active product(s) will also be archived.</p>
+        <form method="POST" id="archiveCategoryForm" action="">
+            @csrf
+            @method('DELETE')
+            <div class="modal-actions">
+                <button type="button" class="btn btn-outline" onclick="closeModal('archiveCategoryConfirmModal')">Cancel</button>
+                <button type="submit" class="btn btn-danger">Delete Category</button>
+            </div>
+        </form>
+    </section>
 </div>
 
 {{-- Add Product modal --}}
@@ -221,6 +283,27 @@
             </div>
             <div class="form-row">
                 <div class="form-group">
+                    <label for="add_volume_amount">Product Volume (optional)</label>
+                    <input type="number" id="add_volume_amount" name="volume_amount" class="form-control" value="{{ old('form_context') === 'add' ? old('volume_amount') : '' }}" min="0.01" step="0.01" placeholder="e.g. 500">
+                    @if(old('form_context') === 'add')
+                        @error('volume_amount')<div class="field-error">{{ $message }}</div>@enderror
+                    @endif
+                </div>
+                <div class="form-group">
+                    <label for="add_volume_unit">Unit</label>
+                    <input type="hidden" id="add_volume_unit" name="volume_unit" value="{{ old('form_context') === 'add' ? old('volume_unit') : '' }}">
+                    <div class="volume-unit-buttons" role="group" aria-label="Choose product volume unit">
+                        @foreach(['' => 'None', 'mL' => 'mL', 'L' => 'L', 'gram' => 'gram', 'mg' => 'mg'] as $unitValue => $unitLabel)
+                            <button type="button" class="btn btn-outline btn-sm volume-unit-button {{ (old('form_context') === 'add' ? old('volume_unit', '') : '') === $unitValue ? 'active' : '' }}" data-unit="{{ $unitValue }}" aria-pressed="{{ (old('form_context') === 'add' ? old('volume_unit', '') : '') === $unitValue ? 'true' : 'false' }}">{{ $unitLabel }}</button>
+                        @endforeach
+                    </div>
+                    @if(old('form_context') === 'add')
+                        @error('volume_unit')<div class="field-error">{{ $message }}</div>@enderror
+                    @endif
+                </div>
+            </div>
+            <div class="form-row">
+                <div class="form-group">
                     <label for="add_unit_price">Unit Price (₱) *</label>
                     <input type="number" id="add_unit_price" name="unit_price" class="form-control" value="{{ old('form_context') === 'add' ? old('unit_price') : '' }}" required min="0" step="0.01" placeholder="0.00">
                 </div>
@@ -232,6 +315,14 @@
             <div class="form-group">
                 <label for="add_stock">Stock Quantity *</label>
                 <input type="number" id="add_stock" name="stock" class="form-control" value="{{ old('form_context') === 'add' ? old('stock', 0) : 0 }}" required min="0" step="1">
+            </div>
+            <div class="form-group">
+                <label for="add_expires_at">Expiration Date (optional)</label>
+                <input type="date" id="add_expires_at" name="expires_at" class="form-control" value="{{ old('form_context') === 'add' ? old('expires_at') : '' }}">
+                <div class="hint">Magno-notify isang linggo bago mag-expire.</div>
+                @if(old('form_context') === 'add')
+                    @error('expires_at')<div class="field-error">{{ $message }}</div>@enderror
+                @endif
             </div>
             <div class="modal-actions">
                 <button type="button" class="btn btn-outline" onclick="closeModal('addProductModal')">Cancel</button>
@@ -257,6 +348,7 @@
             @method('PUT')
             <input type="hidden" name="form_context" value="edit">
             <input type="hidden" name="product_id" id="edit_product_id" value="{{ old('form_context') === 'edit' ? old('product_id') : '' }}">
+            <input type="hidden" name="expires_at_present" value="1">
             <div class="form-group">
                 <label for="edit_product_id_preview">Product ID</label>
                 <input type="text" id="edit_product_id_preview" class="form-control" value="" disabled>
@@ -284,6 +376,14 @@
                     <input type="number" id="edit_price" name="price" class="form-control" value="{{ old('form_context') === 'edit' ? old('price') : '' }}" required min="0" step="0.01">
                 </div>
             </div>
+            <div class="form-group">
+                <label for="edit_expires_at">Expiration Date (optional)</label>
+                <input type="date" id="edit_expires_at" name="expires_at" class="form-control" value="{{ old('form_context') === 'edit' ? old('expires_at') : '' }}">
+                <div class="hint">Magagamit ito para maglagay o mag-update ng expiry ng kasalukuyang produkto.</div>
+                @if(old('form_context') === 'edit')
+                    @error('expires_at')<div class="field-error">{{ $message }}</div>@enderror
+                @endif
+            </div>
             <div class="modal-actions">
                 <button type="button" class="btn btn-outline" onclick="closeModal('editProductModal')">Cancel</button>
                 <button type="submit" class="btn btn-primary">Save Changes</button>
@@ -297,7 +397,7 @@
     <section class="modal modal-wide archived-products-modal">
         <button type="button" class="close-x" onclick="closeModal('archivedProductsModal')" aria-label="Close">&times;</button>
         <h2 id="archivedProductsTitle">Archived Products</h2>
-        <p class="modal-sub">Restore a product and set its stock quantity.</p>
+        <p class="modal-sub">Restore an individual product and set its stock. Products archived with a category are restored from Category Archive.</p>
         @if($archivedProducts->isNotEmpty())
             <div class="table-wrap archived-products-table">
                 <table>
@@ -305,6 +405,7 @@
                         <tr>
                             <th>Product</th>
                             <th>Category</th>
+                            <th>Expiration Date</th>
                             <th class="num">Current Stock</th>
                             <th>Action</th>
                         </tr>
@@ -312,11 +413,26 @@
                     <tbody>
                         @foreach($archivedProducts as $archivedProduct)
                             <tr>
-                                <td><strong>{{ $archivedProduct->name }}</strong></td>
+                                <td>
+                                    <strong>{{ $archivedProduct->name }}</strong>
+                                    @if($archivedProduct->category_archived)
+                                        <div class="hint">Archived with its category</div>
+                                    @endif
+                                </td>
                                 <td>{{ $archivedProduct->category?->name ?? '—' }}</td>
+                                <td>
+                                    {{ $archivedProduct->expires_at?->format('M d, Y') ?? '—' }}
+                                    @if($archivedProduct->expires_at && $archivedProduct->expires_at->toDateString() < today()->toDateString())
+                                        <div class="hint">Expired</div>
+                                    @endif
+                                </td>
                                 <td class="num">{{ number_format($archivedProduct->stock) }}</td>
                                 <td>
-                                    <button type="button" class="btn btn-outline btn-sm" data-restore-id="{{ $archivedProduct->id }}" data-restore-name="{{ $archivedProduct->name }}" data-restore-stock="{{ $archivedProduct->stock }}" onclick="openRestoreProduct({{ $archivedProduct->id }}, @js($archivedProduct->name), {{ $archivedProduct->stock }})">Restore</button>
+                                    @if($archivedProduct->category_archived)
+                                        <button type="button" class="btn btn-outline btn-sm" onclick="openModal('archivedCategoriesModal')">Restore Category</button>
+                                    @else
+                                        <button type="button" class="btn btn-outline btn-sm" data-restore-id="{{ $archivedProduct->id }}" data-restore-name="{{ $archivedProduct->name }}" data-restore-stock="{{ $archivedProduct->stock }}" data-restore-expires-at="{{ $archivedProduct->expires_at?->format('Y-m-d') ?? '' }}" data-restore-expired="{{ $archivedProduct->expires_at && $archivedProduct->expires_at->toDateString() < today()->toDateString() ? 'true' : 'false' }}" onclick="openRestoreProduct({{ $archivedProduct->id }}, @js($archivedProduct->name), {{ $archivedProduct->stock }}, this.dataset.restoreExpiresAt, this.dataset.restoreExpired === 'true')">Restore</button>
+                                    @endif
                                 </td>
                             </tr>
                         @endforeach
@@ -329,6 +445,39 @@
         <div class="modal-actions">
             <button type="button" class="btn btn-outline" onclick="closeModal('archivedProductsModal')">Close</button>
         </div>
+    </section>
+</div>
+
+{{-- Archived categories modal --}}
+<div class="modal-backdrop" id="archivedCategoriesModal" role="dialog" aria-modal="true" aria-labelledby="archivedCategoriesTitle" onclick="if(event.target === this) closeModal('archivedCategoriesModal')">
+    <section class="modal modal-wide">
+        <button type="button" class="close-x" onclick="closeModal('archivedCategoriesModal')" aria-label="Close">&times;</button>
+        <h2 id="archivedCategoriesTitle">Category Archive</h2>
+        <p class="modal-sub">Restore a category to return it and its archived products to inventory. Product stock is preserved.</p>
+        @if($archivedCategories->isNotEmpty())
+            <div class="table-wrap">
+                <table>
+                    <thead><tr><th>Category</th><th class="num">Products</th><th>Action</th></tr></thead>
+                    <tbody>
+                        @foreach($archivedCategories as $archivedCategory)
+                            <tr>
+                                <td><strong>{{ $archivedCategory->name }}</strong></td>
+                                <td class="num">{{ number_format($archivedCategory->products_count) }}</td>
+                                <td>
+                                    <form method="POST" action="{{ route('inventory.categories.restore', $archivedCategory) }}" style="margin:0;">
+                                        @csrf
+                                        <button type="submit" class="btn btn-outline btn-sm">Restore Category</button>
+                                    </form>
+                                </td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+        @else
+            <p class="muted mb-0">There are no archived categories.</p>
+        @endif
+        <div class="modal-actions"><button type="button" class="btn btn-outline" onclick="closeModal('archivedCategoriesModal')">Close</button></div>
     </section>
 </div>
 
@@ -371,6 +520,11 @@
                 <label for="restoreStock">Stock quantity after restore</label>
                 <input type="number" id="restoreStock" name="stock" class="form-control" required min="0" step="1" value="{{ session('modal') === 'restore' ? old('stock') : '' }}">
             </div>
+            <div class="form-group">
+                <label for="restoreExpiresAt">Expiration Date</label>
+                <input type="date" id="restoreExpiresAt" name="expires_at" class="form-control" value="{{ session('modal') === 'restore' ? old('expires_at') : '' }}">
+                <div class="hint" id="restoreExpirationHint">Kung walang petsang ilalagay, pananatilihin ang kasalukuyang expiry.</div>
+            </div>
             <div class="modal-actions">
                 <button type="button" class="btn btn-outline" onclick="closeModal('restoreProductModal')">Cancel</button>
                 <button type="submit" class="btn btn-primary">Restore Product</button>
@@ -393,11 +547,11 @@
                     <input type="number" id="adjustCurrentStock" class="form-control" readonly>
                 </div>
                 <div class="form-group">
-                    <label for="adjustQty">Quantity Change</label>
-                    <input type="number" id="adjustQty" name="qty_change" class="form-control" required step="1" placeholder="e.g. 10 or -5">
+                    <label for="adjustQty">New Stock Quantity</label>
+                    <input type="number" id="adjustQty" name="stock" class="form-control" required min="0" step="1" placeholder="Enter total stock quantity">
                 </div>
             </div>
-            <div class="hint" style="margin-top:-8px;margin-bottom:14px;">Enter how many units to add or remove. Use a positive number to add, or a negative number to remove.</div>
+            <div class="hint" style="margin-top:-8px;margin-bottom:14px;">Ilagay ang bagong kabuuang stock. Halimbawa, kung 10 ang current stock at gusto mong maging 15, ilagay ang 15.</div>
             <div class="form-group">
                 <label for="adjustNote">Note / Reason</label>
                 <input type="text" id="adjustNote" name="note" class="form-control" placeholder="e.g. Delivery received" maxlength="255">
@@ -416,6 +570,67 @@
 function openModal(id) { var el = document.getElementById(id); if (el) el.classList.add('open'); }
 function closeModal(id) { var el = document.getElementById(id); if (el) el.classList.remove('open'); }
 
+var inventorySelectAll = document.querySelector('.inventory-select-all');
+var inventoryRowCheckboxes = Array.from(document.querySelectorAll('.inventory-row-select'));
+var inventorySelectedCount = document.getElementById('inventorySelectedCount');
+
+function updateInventorySelection() {
+    var selectedRows = inventoryRowCheckboxes.filter(function (checkbox) { return checkbox.checked; });
+    if (inventorySelectAll) {
+        inventorySelectAll.checked = inventoryRowCheckboxes.length > 0 && selectedRows.length === inventoryRowCheckboxes.length;
+        inventorySelectAll.indeterminate = selectedRows.length > 0 && selectedRows.length < inventoryRowCheckboxes.length;
+    }
+    if (inventorySelectedCount) {
+        inventorySelectedCount.hidden = selectedRows.length === 0;
+        inventorySelectedCount.textContent = selectedRows.length + (selectedRows.length === 1 ? ' product selected on this page.' : ' products selected on this page.');
+    }
+}
+
+if (inventorySelectAll) {
+    inventorySelectAll.addEventListener('change', function () {
+        inventoryRowCheckboxes.forEach(function (checkbox) { checkbox.checked = inventorySelectAll.checked; });
+        updateInventorySelection();
+    });
+}
+
+inventoryRowCheckboxes.forEach(function (checkbox) {
+    checkbox.addEventListener('change', updateInventorySelection);
+});
+
+function openRenameCategory(id, name, replacementName) {
+    var form = document.getElementById('renameCategoryForm');
+    form.action = @js(route('inventory.categories.update', ['category' => '__CATEGORY__'])).replace('__CATEGORY__', id);
+    document.getElementById('renameCategoryId').value = id;
+    document.getElementById('renameCategoryCurrentName').textContent = name;
+    document.getElementById('renameCategoryName').value = replacementName || name;
+    openModal('renameCategoryModal');
+    document.getElementById('renameCategoryName').focus();
+}
+
+function openArchiveCategory(id, name, productCount) {
+    document.getElementById('archiveCategoryForm').action = @js(route('inventory.categories.destroy', ['category' => '__CATEGORY__'])).replace('__CATEGORY__', id);
+    document.getElementById('archiveCategoryName').textContent = name;
+    document.getElementById('archiveCategoryProductCount').textContent = productCount;
+    openModal('archiveCategoryConfirmModal');
+}
+
+function syncVolumeUnitButtons() {
+    var selectedUnit = document.getElementById('add_volume_unit').value;
+    document.querySelectorAll('.volume-unit-button').forEach(function (button) {
+        var isSelected = button.dataset.unit === selectedUnit;
+        button.classList.toggle('active', isSelected);
+        button.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
+    });
+}
+
+document.querySelectorAll('.volume-unit-button').forEach(function (button) {
+    button.addEventListener('click', function () {
+        document.getElementById('add_volume_unit').value = button.dataset.unit;
+        syncVolumeUnitButtons();
+    });
+});
+syncVolumeUnitButtons();
+
 document.querySelectorAll('.modal-backdrop').forEach(function (backdrop) {
     backdrop.addEventListener('click', function (e) {
         if (e.target === backdrop) backdrop.classList.remove('open');
@@ -425,6 +640,7 @@ document.querySelectorAll('.modal-backdrop').forEach(function (backdrop) {
 function openAddProduct() {
     var form = document.getElementById('addProductForm');
     if (form && '{{ old('form_context') }}' !== 'add') form.reset();
+    syncVolumeUnitButtons();
     updateGeneratedProductId();
     validateSellingPrice(document.getElementById('add_unit_price'), document.getElementById('add_price'));
     openModal('addProductModal');
@@ -503,6 +719,7 @@ function openEditProduct(btn) {
     document.getElementById('edit_product_id_preview').dataset.currentId = d.sku || '';
     document.getElementById('edit_unit_price').value = d.unitPrice || '';
     document.getElementById('edit_price').value = d.price || '';
+    document.getElementById('edit_expires_at').value = d.expiresAt || '';
     updateGeneratedEditProductId();
     validateSellingPrice(document.getElementById('edit_unit_price'), document.getElementById('edit_price'));
     openModal('editProductModal');
@@ -514,10 +731,15 @@ function openArchiveConfirm(productId, productName) {
     openModal('archiveConfirmModal');
 }
 
-function openRestoreProduct(productId, productName, currentStock) {
+function openRestoreProduct(productId, productName, currentStock, expiresAt, isExpired) {
     document.getElementById('restoreProductName').textContent = productName;
     document.getElementById('restoreCurrentStock').value = currentStock;
     document.getElementById('restoreStock').value = currentStock;
+    document.getElementById('restoreExpiresAt').value = isExpired ? '' : (expiresAt || '');
+    document.getElementById('restoreExpiresAt').required = Boolean(isExpired);
+    document.getElementById('restoreExpirationHint').textContent = isExpired
+        ? 'Expired ang produktong ito. Maglagay ng bagong expiration date ngayon o sa hinaharap bago i-restore.'
+        : 'Kung walang petsang ilalagay, pananatilihin ang kasalukuyang expiry.';
     document.getElementById('restoreProductForm').action = "{{ route('inventory.restore', ['product' => '__ID__']) }}".replace('__ID__', productId);
     openModal('restoreProductModal');
 }
@@ -576,14 +798,21 @@ if (inventoryFilterForm) {
         }
         openModal('editProductModal');
     }
-    if (modal === 'categories' || ctx === 'category_create' || ctx === 'category_rename') {
+    if (modal === 'categories' || ctx === 'category_create') {
         openModal('categoriesModal');
+    }
+    if (modal === 'rename_category' || ctx === 'category_rename') {
+        var renameId = @json(old('category_id'));
+        var renameButton = renameId ? document.querySelector('[data-rename-category-id="' + renameId + '"]') : null;
+        var renameName = renameButton ? renameButton.dataset.name : '';
+        openRenameCategory(renameId, renameName, @json(old('name')));
     }
     if (modal === 'restore' && restoreId) {
         var restoreButton = document.querySelector('[data-restore-id="' + restoreId + '"]');
         if (restoreButton) {
-            openRestoreProduct(restoreId, restoreButton.dataset.restoreName, restoreButton.dataset.restoreStock);
+            openRestoreProduct(restoreId, restoreButton.dataset.restoreName, restoreButton.dataset.restoreStock, restoreButton.dataset.restoreExpiresAt, restoreButton.dataset.restoreExpired === 'true');
             document.getElementById('restoreStock').value = @json(old('stock')) || restoreButton.dataset.restoreStock;
+            document.getElementById('restoreExpiresAt').value = @json(old('expires_at')) || document.getElementById('restoreExpiresAt').value;
         }
     }
     if (@json(request('open')) === 'add') { openAddProduct(); }

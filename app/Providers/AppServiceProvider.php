@@ -23,37 +23,47 @@ class AppServiceProvider extends ServiceProvider
         View::composer('layouts.app', function ($view) {
             try {
                 $isCashier = auth()->user()?->isCashier() ?? false;
+                $lowStockQuery = Product::active()
+                    ->with('category')
+                    ->whereColumn('stock', '<=', 'reorder_point')
+                    ->orderBy('stock', 'asc');
+                $lowStockCount = (clone $lowStockQuery)->count();
+                $lowStock = $lowStockQuery->get();
+                $expiringProducts = Product::active()
+                    ->with('category')
+                    ->whereNotNull('expires_at')
+                    ->where('expires_at', '<=', today()->addDays(7)->endOfDay())
+                    ->orderBy('expires_at')
+                    ->get();
+                $expirationCount = $expiringProducts->count();
+                $adminNotifications = collect();
+                $recentPurchases = collect();
+
                 if ($isCashier) {
                     $adminNotifications = AuditLog::query()
                         ->where('role', 'admin')
-                        ->whereIn('action', ['Added product', 'Adjusted stock', 'Updated product prices', 'Added category', 'Renamed category', 'Restored product'])
+                        ->whereIn('action', ['Added product', 'Adjusted stock', 'Updated product prices', 'Updated product expiration', 'Archived product', 'Added category', 'Renamed category', 'Archived category', 'Restored product', 'Restored category'])
                         ->latest()
                         ->get();
-
-                    $view->with('notificationMode', 'admin_activity');
-                    $view->with('notificationCount', $adminNotifications->count());
-                    $view->with('adminNotifications', $adminNotifications);
-                    $view->with('lowStockCount', 0);
-                    $view->with('lowStock', collect());
-                    $view->with('recentPurchases', collect());
-
-                    return;
+                    $notificationMode = 'admin_activity';
+                    $roleNotificationCount = $adminNotifications->count();
+                } else {
+                    $recentPurchases = Sale::whereNull('voided_at')->with('items')->latest()->get();
+                    $notificationMode = 'purchases';
+                    $roleNotificationCount = $recentPurchases->count();
                 }
 
-                $query = Product::active()
-                    ->whereColumn('stock', '<=', 'reorder_point')
-                    ->orderBy('stock', 'asc');
-
-                $view->with('lowStockCount', (clone $query)->count());
-                $view->with('lowStock', $query->get());
-                $recentPurchases = Sale::with('items')->latest()->get();
+                $view->with('lowStockCount', $lowStockCount);
+                $view->with('lowStock', $lowStock);
+                $view->with('expiringProducts', $expiringProducts);
                 $view->with('recentPurchases', $recentPurchases);
-                $view->with('notificationMode', 'purchases');
-                $view->with('notificationCount', (clone $query)->count() + $recentPurchases->count());
-                $view->with('adminNotifications', collect());
+                $view->with('notificationMode', $notificationMode);
+                $view->with('notificationCount', $lowStockCount + $expirationCount + $roleNotificationCount);
+                $view->with('adminNotifications', $adminNotifications);
             } catch (\Throwable $e) {
                 $view->with('lowStockCount', 0);
                 $view->with('lowStock', collect());
+                $view->with('expiringProducts', collect());
                 $view->with('recentPurchases', collect());
                 $view->with('adminNotifications', collect());
                 $view->with('notificationMode', 'purchases');

@@ -46,8 +46,12 @@
                 <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z"/><path d="M12 22V12"/><path d="m3.3 7 7.703 4.734a2 2 0 0 0 1.994 0L20.7 7"/><path d="m7.5 4.27 9 5.15"/></svg></span>
                 <span>Inventory</span>
             </a>
+            <a href="{{ route('reports.audit-logs') }}" class="nav-link {{ request()->routeIs('reports.audit-logs') ? 'active' : '' }}" @if(request()->routeIs('reports.audit-logs')) aria-current="page" @endif>
+                <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v16h18V5a2 2 0 0 0-2-2h-3"/><path d="M8 3a2 2 0 0 0 2 2h4a2 2 0 0 0 2-2 2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2Z"/><path d="M7 11h10M7 15h10M7 19h6"/></svg></span>
+                <span>Audit Logs</span>
+            </a>
             @if(auth()->user() && auth()->user()->isAdmin())
-                <a href="{{ route('reports.index') }}" class="nav-link {{ request()->routeIs('reports.*') ? 'active' : '' }}" @if(request()->routeIs('reports.*')) aria-current="page" @endif>
+                <a href="{{ route('reports.index') }}" class="nav-link {{ request()->routeIs('reports.index') ? 'active' : '' }}" @if(request()->routeIs('reports.index')) aria-current="page" @endif>
                     <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg></span>
                     <span>Reports</span>
                 </a>
@@ -85,6 +89,37 @@
                     </div>
                     <div class="bell-purchase-notice hidden" id="bellPurchaseNotice"></div>
                     <div class="bell-notification-list" id="bellNotificationList">
+                        <section class="bell-section">
+                            <h3>Low Stock</h3>
+                            <ul id="lowStockList" class="{{ ($lowStock ?? collect())->count() ? '' : 'hidden' }}">
+                                @foreach($lowStock as $item)
+                                    <li>
+                                        <strong>{{ $item->name }}</strong> &middot; {{ $item->stock }} left<br>
+                                        <span>{{ $item->category?->name ?? 'Uncategorized' }} &middot; reorder at {{ $item->reorder_point }}</span>
+                                    </li>
+                                @endforeach
+                            </ul>
+                            <div class="bell-empty {{ ($lowStock ?? collect())->count() ? 'hidden' : '' }}" id="lowStockEmpty">No low stock items.</div>
+                        </section>
+                        <section class="bell-section">
+                            <h3>Expiring Within 7 Days</h3>
+                            <ul>
+                                @forelse($expiringProducts ?? collect() as $item)
+                                    <li>
+                                        <strong>{{ $item->name }}</strong><br>
+                                        <span>{{ $item->category?->name ?? 'Uncategorized' }} &middot;
+                                            @if($item->expires_at->isPast())
+                                                <span style="color:#b42318;font-weight:700">Expired</span>
+                                            @else
+                                                Expires {{ $item->expires_at->format('M d, Y') }}
+                                            @endif
+                                        </span>
+                                    </li>
+                                @empty
+                                    <li>No products expiring within 7 days.</li>
+                                @endforelse
+                            </ul>
+                        </section>
                         @if(($notificationMode ?? '') === 'admin_activity')
                             <section class="bell-section">
                                 <h3>Admin Updates</h3>
@@ -101,15 +136,6 @@
                                 </ul>
                             </section>
                         @else
-                            <section class="bell-section">
-                                <h3>Low Stock</h3>
-                                <ul id="lowStockList" class="{{ ($lowStock ?? collect())->count() ? '' : 'hidden' }}">
-                                    @foreach($lowStock as $item)
-                                        <li>{{ $item->name }} &middot; {{ $item->stock }} left &middot; reorder at {{ $item->reorder_point }}</li>
-                                    @endforeach
-                                </ul>
-                                <div class="bell-empty {{ ($lowStock ?? collect())->count() ? 'hidden' : '' }}" id="lowStockEmpty">No low stock items.</div>
-                            </section>
                             <section class="bell-section">
                                 <h3>Items Purchased</h3>
                                 <ul id="purchaseNotificationList" class="{{ ($recentPurchases ?? collect())->count() ? '' : 'hidden' }}">
@@ -159,9 +185,9 @@
         <main class="content">
             @if(session('success'))
                 <div class="flash">
-                    <div class="flash-msg flash-success">
+                    <div class="flash-msg flash-success" role="status" aria-live="polite">
                         <span>{{ session('success') }}</span>
-                        <button type="button" class="flash-close" onclick="this.parentElement.remove()" aria-label="Dismiss">&times;</button>
+                        <button type="button" class="flash-close" onclick="this.closest('.flash').remove()" aria-label="Dismiss">&times;</button>
                     </div>
                 </div>
             @endif
@@ -313,6 +339,16 @@ if (bellExpandBtn && bellNotificationList) {
         bellExpandBtn.setAttribute('aria-expanded', expanded ? 'true' : 'false');
     });
 }
+</script>
+<script>
+document.querySelectorAll('.flash-success').forEach(function (alert) {
+    window.setTimeout(function () {
+        var container = alert.closest('.flash');
+        if (container) {
+            container.remove();
+        }
+    }, 5000);
+});
 </script>
 @stack('scripts')
 </body>

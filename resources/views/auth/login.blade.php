@@ -51,11 +51,52 @@
         <button type="submit" class="btn btn-primary btn-block">Sign in</button>
     </form>
 </div>
+
+@if($lowStock->isNotEmpty() || $expiringSoon->isNotEmpty())
+    <div class="modal-backdrop" id="loginLowStockModal" role="dialog" aria-modal="true" aria-labelledby="loginLowStockTitle" onclick="if(event.target === this) this.classList.remove('open')">
+        <section class="modal login-stock-modal">
+            <button type="button" class="close-x" onclick="document.getElementById('loginLowStockModal').classList.remove('open')" aria-label="Close">&times;</button>
+            <div class="login-stock-icon" aria-hidden="true">!</div>
+            <h2 id="loginLowStockTitle">Inventory Alerts</h2>
+            <p class="modal-sub">Review low-stock products and items nearing their expiration before signing in.</p>
+            <div class="login-stock-list-wrap">
+                <ul class="login-stock-list">
+                    @if($lowStock->isNotEmpty())
+                        <li class="inventory-alert-heading"><div><strong>Low Stock</strong><span>{{ $lowStock->count() }} product(s) at or below reorder level</span></div></li>
+                        @foreach($lowStock as $item)
+                            <li>
+                                <div><strong>{{ $item->name }}</strong><span>{{ $item->category?->name ?? 'Uncategorized' }} &middot; Reorder at {{ $item->reorder_point }}</span></div>
+                                <span class="login-stock-quantity">{{ number_format($item->stock) }} left</span>
+                            </li>
+                        @endforeach
+                    @endif
+                    @if($expiringSoon->isNotEmpty())
+                        <li class="inventory-alert-heading"><div><strong>Expiring Within 3 Days</strong><span>Check these products as soon as possible</span></div></li>
+                        @foreach($expiringSoon as $item)
+                            <li>
+                                <div><strong>{{ $item->name }}</strong><span>{{ $item->category?->name ?? 'Uncategorized' }} &middot; {{ $item->expires_at->format('M d, Y') }}</span></div>
+                                <span class="login-stock-quantity">{{ $item->expires_at->isPast() ? 'Expired' : 'Expiring' }}</span>
+                            </li>
+                        @endforeach
+                    @endif
+                </ul>
+            </div>
+            <div class="modal-actions">
+                <button type="button" class="btn btn-primary" onclick="document.getElementById('loginLowStockModal').classList.remove('open')">Continue to Sign In</button>
+            </div>
+        </section>
+    </div>
+@endif
 @endsection
 
 @push('scripts')
 <script>
 (function () {
+    var lowStockModal = document.getElementById('loginLowStockModal');
+    if (lowStockModal) {
+        lowStockModal.classList.add('open');
+    }
+
     var btn = document.getElementById('togglePassword');
     var input = document.getElementById('password');
     var eyeOpen = document.getElementById('eyeOpen');

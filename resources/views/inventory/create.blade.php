@@ -86,7 +86,7 @@
 
             <div class="form-group">
                 <label for="reorder_point">Reorder Point</label>
-                <input type="number" id="reorder_point" name="reorder_point" class="form-control" value="{{ old('reorder_point', 5) }}" min="0" step="1">
+                <input type="number" id="reorder_point" name="reorder_point" class="form-control" value="{{ old('reorder_point', 10) }}" min="0" step="1">
                 <div class="hint">A low stock alert is shown when stock reaches this level.</div>
                 @error('reorder_point')<div class="field-error">{{ $message }}</div>@enderror
             </div>

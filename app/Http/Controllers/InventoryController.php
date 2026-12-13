@@ -10,6 +10,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
 
 class InventoryController extends Controller
 {
@@ -52,7 +53,11 @@ class InventoryController extends Controller
             ->paginate(10)
             ->withQueryString();
 
-        $categories = Category::orderBy('name')->get();
+        $categories = Category::active()->withCount(['products as active_products_count' => fn ($query) => $query->where('archived', false)->where(function ($query) {
+            $query->whereNull('expires_at')->orWhereDate('expires_at', '>=', today()->toDateString());
+        })])->orderBy('name')->get();
+        $filterCategories = $tab === 'archived' ? Category::orderBy('name')->get() : $categories;
+        $archivedCategories = $isAdmin ? Category::archived()->withCount('products')->orderBy('name')->get() : collect();
         $archivedProducts = $isAdmin
             ? Product::archived()->with('category')->orderBy('name')->get()
             : collect();
@@ -75,8 +80,9 @@ class InventoryController extends Controller
         });
         $activeCount = Product::active()->count();
         $archivedCount = Product::archived()->count();
+        $archivedCategoryCount = $archivedCategories->count();
 
-        return view('inventory.index', compact('products', 'categories', 'archivedProducts', 'categoryProductIds', 'activeCount', 'archivedCount', 'isAdmin', 'tab', 'search', 'categoryFilter', 'stockFilter'));
+        return view('inventory.index', compact('products', 'categories', 'filterCategories', 'archivedProducts', 'archivedCategories', 'categoryProductIds', 'activeCount', 'archivedCount', 'archivedCategoryCount', 'isAdmin', 'tab', 'search', 'categoryFilter', 'stockFilter'));
     }
 
     public function create()
@@ -91,10 +97,13 @@ class InventoryController extends Controller
             'name' => ['required', 'string', 'max:255'],
             'sku' => ['nullable', 'string', 'max:255', 'unique:products,sku'],
             'barcode' => ['nullable', 'string', 'max:255'],
-            'category_id' => ['required', 'exists:categories,id'],
+            'category_id' => ['required', Rule::exists('categories', 'id')->where('archived', false)],
+            'volume_amount' => ['nullable', 'numeric', 'gt:0', 'required_with:volume_unit'],
+            'volume_unit' => ['nullable', Rule::in(['mL', 'L', 'gram', 'mg']), 'required_with:volume_amount'],
             'unit_price' => ['required', 'numeric', 'min:0'],
             'price' => ['required', 'numeric', 'min:0', 'gte:unit_price'],
             'stock' => ['required', 'integer', 'min:0'],
+            'expires_at' => ['nullable', 'date_format:Y-m-d'],
         ], [
             'price.gte' => 'Selling Price cannot be lower than Unit Price.',
         ]);
@@ -110,8 +119,9 @@ class InventoryController extends Controller
 
         $validated['unit_price'] = (int) round((float) $validated['unit_price'] * 100);
         $validated['selling_price'] = (int) round((float) $validated['price'] * 100);
-        $validated['cost_price'] = 0;
-        $validated['reorder_point'] = 5;
+        $validated['cost_price'] = $validated['unit_price'];
+        $validated['reorder_point'] = 10;
+        $validated['expires_at'] = $validated['expires_at'] ?? null;
         unset($validated['price']);
 
         if (empty($validated['sku'])) {
@@ -157,6 +167,7 @@ class InventoryController extends Controller
         $validator = Validator::make($request->all(), [
             'unit_price' => ['required', 'numeric', 'min:0'],
             'price' => ['required', 'numeric', 'min:0', 'gte:unit_price'],
+            'expires_at' => ['nullable', 'date_format:Y-m-d'],
         ], [
             'price.gte' => 'Selling Price cannot be lower than Unit Price.',
         ]);
@@ -172,15 +183,33 @@ class InventoryController extends Controller
         $validated = $validator->validated();
         $oldUnitPrice = (int) $product->unit_price;
         $oldSellingPrice = (int) $product->selling_price;
+        $oldExpirationDate = $product->expires_at?->format('Y-m-d');
         $newUnitPrice = (int) round((float) $validated['unit_price'] * 100);
         $newSellingPrice = (int) round((float) $validated['price'] * 100);
+        $newExpirationDate = array_key_exists('expires_at', $validated)
+            ? ($validated['expires_at'] ? $validated['expires_at'].' 00:00:00' : null)
+            : $product->expires_at;
         $product->update([
             'unit_price' => $newUnitPrice,
+            'cost_price' => $newUnitPrice,
             'selling_price' => $newSellingPrice,
+            ...array_key_exists('expires_at', $validated) ? ['expires_at' => $newExpirationDate] : [],
         ]);
 
+        $updatedDetails = [];
         if ($oldUnitPrice !== $newUnitPrice || $oldSellingPrice !== $newSellingPrice) {
-            $this->logAdminActivity('Updated product prices', 'Product: '.$product->name.' · Unit Price: '.format_peso($oldUnitPrice).' → '.format_peso($newUnitPrice).' · Selling Price: '.format_peso($oldSellingPrice).' → '.format_peso($newSellingPrice));
+            $updatedDetails[] = 'Unit Price: '.format_peso($oldUnitPrice).' → '.format_peso($newUnitPrice);
+            $updatedDetails[] = 'Selling Price: '.format_peso($oldSellingPrice).' → '.format_peso($newSellingPrice);
+        }
+        $newExpirationDateString = $newExpirationDate instanceof \DateTimeInterface
+            ? $newExpirationDate->format('Y-m-d')
+            : ($newExpirationDate ? substr((string) $newExpirationDate, 0, 10) : null);
+        if ($oldExpirationDate !== $newExpirationDateString) {
+            $updatedDetails[] = 'Expiration Date: '.($oldExpirationDate ?? 'None').' → '.($newExpirationDateString ?? 'None');
+        }
+        if ($updatedDetails !== []) {
+            $pricesChanged = $oldUnitPrice !== $newUnitPrice || $oldSellingPrice !== $newSellingPrice;
+            $this->logAdminActivity($pricesChanged ? 'Updated product prices' : 'Updated product expiration', 'Product: '.$product->name.' · '.implode(' · ', $updatedDetails));
         }
 
         return redirect()->route('inventory.index')->with('success', 'Product updated successfully.');
@@ -189,12 +218,17 @@ class InventoryController extends Controller
     public function adjustStock(Request $request, Product $product)
     {
         $validated = $request->validate([
-            'qty_change' => ['required', 'integer', 'not_in:0'],
+            'stock' => ['required', 'integer', 'min:0'],
             'note' => ['nullable', 'string', 'max:255'],
         ]);
 
         $before = (int) $product->stock;
-        $after = $before + (int) $validated['qty_change'];
+        $after = (int) $validated['stock'];
+        $change = $after - $before;
+
+        if ($change === 0) {
+            return back()->with('success', 'Stock quantity is already set to '.$after.'.');
+        }
 
         DB::transaction(function () use ($product, $validated, $before, $after) {
             $product->update(['stock' => $after]);
@@ -202,7 +236,7 @@ class InventoryController extends Controller
                 'product_id' => $product->id,
                 'product_name' => $product->name,
                 'type' => 'adjustment',
-                'qty_change' => (int) $validated['qty_change'],
+                'qty_change' => $after - $before,
                 'stock_before' => $before,
                 'stock_after' => $after,
                 'note' => $validated['note'] ?? null,
@@ -210,7 +244,6 @@ class InventoryController extends Controller
             ]);
         });
 
-        $change = (int) $validated['qty_change'];
         $this->logAdminActivity('Adjusted stock', 'Product: '.$product->name.' · Stock: '.$before.' → '.$after.' · Change: '.($change > 0 ? '+' : '').$change);
 
         return back()->with('success', 'Stock adjusted successfully.');
@@ -219,14 +252,21 @@ class InventoryController extends Controller
     public function archive(Product $product)
     {
         $product->update(['archived' => true]);
+        $this->logAdminActivity('Archived product', 'Product: '.$product->name.' · Product ID: '.$product->sku.' · Stock: '.$product->stock.' · Expiration: '.($product->expires_at?->format('M d, Y') ?? 'None'));
 
         return back()->with('success', 'Product archived.');
     }
 
     public function restore(Request $request, Product $product)
     {
+        if ($product->category_archived) {
+            return back()->withErrors(['product' => 'Restore this product by restoring its archived category first.']);
+        }
+
+        $isExpired = $product->expires_at !== null && $product->expires_at->toDateString() < today()->toDateString();
         $validator = Validator::make($request->all(), [
             'stock' => ['required', 'integer', 'min:0'],
+            'expires_at' => [$isExpired ? 'required' : 'nullable', 'date_format:Y-m-d', 'after_or_equal:today'],
         ]);
 
         if ($validator->fails()) {
@@ -238,12 +278,15 @@ class InventoryController extends Controller
         }
 
         $stockBefore = (int) $product->stock;
-        $stockAfter = (int) $validator->validated()['stock'];
+        $validated = $validator->validated();
+        $stockAfter = (int) $validated['stock'];
+        $expiresAt = $validated['expires_at'] ?? $product->expires_at?->toDateString();
 
-        DB::transaction(function () use ($product, $stockBefore, $stockAfter): void {
+        DB::transaction(function () use ($product, $stockBefore, $stockAfter, $expiresAt): void {
             $product->update([
                 'archived' => false,
                 'stock' => $stockAfter,
+                'expires_at' => $expiresAt,
             ]);
 
             if ($stockBefore !== $stockAfter) {
@@ -260,7 +303,7 @@ class InventoryController extends Controller
             }
         });
 
-        $this->logAdminActivity('Restored product', 'Product: '.$product->name.' · Stock: '.$stockBefore.' → '.$stockAfter);
+        $this->logAdminActivity('Restored product', 'Product: '.$product->name.' · Stock: '.$stockBefore.' → '.$stockAfter.' · Expiration: '.($product->expires_at?->format('M d, Y') ?? 'None'));
 
         return redirect()->route('inventory.index', ['tab' => 'active'])->with('success', 'Product restored with updated stock.');
     }
@@ -293,13 +336,13 @@ class InventoryController extends Controller
         ]);
 
         if ($validator->fails()) {
-            return redirect()->route('inventory.index')->withErrors($validator)->withInput()->with('modal', 'categories');
+            return redirect()->route('inventory.index')->withErrors($validator)->withInput()->with('modal', 'rename_category');
         }
 
         $name = trim($validator->validated()['name']);
         $oldName = $category->name;
         if (Category::whereRaw('LOWER(name) = ?', [strtolower($name)])->where('id', '!=', $category->id)->exists()) {
-            return redirect()->route('inventory.index')->withErrors(['name' => 'A category with this name already exists.'])->withInput()->with('modal', 'categories')->with('category_modal_context', 'rename');
+            return redirect()->route('inventory.index')->withErrors(['name' => 'A category with this name already exists.'])->withInput()->with('modal', 'rename_category');
         }
 
         $category->update(['name' => $name]);
@@ -308,6 +351,38 @@ class InventoryController extends Controller
         }
 
         return redirect()->route('inventory.index')->with('success', 'Category renamed successfully.');
+    }
+
+    public function destroyCategory(Category $category)
+    {
+        $name = $category->name;
+        DB::transaction(function () use ($category): void {
+            $category->products()->where('archived', false)->update([
+                'archived' => true,
+                'category_archived' => true,
+            ]);
+            $category->update(['archived' => true]);
+        });
+        $productCount = $category->products()->where('category_archived', true)->count();
+        $this->logAdminActivity('Archived category', 'Category: '.$name.' · Products moved to archive: '.$productCount);
+
+        return redirect()->route('inventory.index')->with('success', 'Category deleted and moved to Category Archive with its active products.');
+    }
+
+    public function restoreCategory(Category $category)
+    {
+        abort_unless($category->archived, 404);
+
+        DB::transaction(function () use ($category): void {
+            $category->update(['archived' => false]);
+            $category->products()->where('category_archived', true)->update([
+                'archived' => false,
+                'category_archived' => false,
+            ]);
+        });
+        $this->logAdminActivity('Restored category', 'Category: '.$category->name.' · Products restored with previous stock');
+
+        return redirect()->route('inventory.index')->with('success', 'Category and its products were restored with their previous stock.');
     }
 
     private function productIdPrefix(string $categoryName): string

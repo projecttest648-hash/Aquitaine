@@ -17,6 +17,13 @@
         </div>
 
         <div class="receipt-heading">CASH RECEIPT</div>
+        @if($sale->voided_at)
+            <div class="alert-box" style="margin:12px 0;color:#a12622;border-color:#efc1bd;text-align:center;">
+                <strong>VOIDED</strong><br>
+                {{ $sale->voided_at->timezone(config('app.timezone'))->format('M d, Y · h:i A') }} by {{ $sale->voided_by_name }}<br>
+                Reason: {{ $sale->void_reason }}
+            </div>
+        @endif
         <div class="receipt-meta">
             <div class="sale-row"><span>Receipt No.</span><strong class="receipt-number">{{ $sale->receipt_no }}</strong></div>
             <div class="sale-row"><span>Date</span><span>{{ $sale->created_at->format('M d, Y · h:i A') }}</span></div>

@@ -7,8 +7,11 @@
 <div class="pos-layout">
     {{-- Left: products --}}
     <div>
-        <div class="card mb-3">
-            <input type="search" id="productSearch" class="form-control" placeholder="Search products by name or SKU..." aria-label="Search products">
+        <div class="card mb-3 pos-product-filters">
+            <div class="pos-filter-field">
+                <label for="productSearch">Search Products</label>
+                <input type="search" id="productSearch" class="form-control" placeholder="Search by name or SKU..." aria-label="Search products">
+            </div>
             <div class="pos-category-filter">
                 <label for="categoryFilter">Food Category</label>
                 <select id="categoryFilter" class="form-select">
@@ -18,6 +21,9 @@
                     @endforeach
                 </select>
             </div>
+            <button type="button" class="btn btn-outline pos-opening-button" id="openInitialBalanceModal">
+                {{ $openingBalance ? 'Edit Initial Balance' : 'Add Initial Balance' }}
+            </button>
         </div>
 
         <div class="product-grid" id="productGrid">
@@ -111,6 +117,25 @@
     </div>
 </div>
 
+<div class="modal-backdrop" id="initialBalanceModal" role="dialog" aria-modal="true" aria-labelledby="initialBalanceTitle">
+    <div class="modal" style="max-width:440px;">
+        @if($openingBalance)
+            <button type="button" class="close-x" id="closeInitialBalanceModal" aria-label="Close">&times;</button>
+        @endif
+        <h2 id="initialBalanceTitle">{{ $openingBalance ? 'Update Initial Cash Balance' : 'Add Initial Cash Balance' }}</h2>
+        <p class="modal-sub">Enter the cash float in the drawer. If today's balance already exists, this amount replaces it instead of adding to it.</p>
+        <form method="POST" action="{{ route('pos.initial-balance') }}" class="pos-opening-form">
+            @csrf
+            <div class="pos-filter-field">
+                <label for="initialBalance">Initial Cash Balance (₱)</label>
+                <input type="number" id="initialBalance" name="initial_balance" class="form-control" min="0" max="9999999.99" step="0.01" placeholder="0.00" value="{{ old('initial_balance', $openingBalance ? number_format($openingBalance->opening_balance / 100, 2, '.', '') : '') }}" required @if(!$openingBalance) autofocus @endif>
+                @error('initial_balance')<span class="field-error">{{ $message }}</span>@enderror
+            </div>
+            <div class="modal-actions"><button type="submit" class="btn btn-primary">{{ $openingBalance ? 'Update Initial Balance' : 'Add Initial Balance' }}</button></div>
+        </form>
+    </div>
+</div>
+
 <div class="modal-backdrop" id="clearSaleModal" role="dialog" aria-modal="true" aria-labelledby="clearSaleTitle">
     <div class="modal" style="max-width:440px;">
         <button type="button" class="close-x" id="closeClearSaleModal" aria-label="Close">&times;</button>
@@ -158,9 +183,30 @@
             <p class="receipt-thanks">THANK YOU!</p>
         </div>
         <div class="modal-actions">
+            <button type="button" class="btn btn-danger-outline" id="openVoidSaleBtn">Void Sale</button>
             <button type="button" class="btn btn-outline" id="printReceiptBtn">Print Receipt</button>
             <button type="button" class="btn btn-primary" id="backToPosBtn">Back</button>
         </div>
+    </div>
+</div>
+
+<div class="modal-backdrop" id="voidSaleModal" role="dialog" aria-modal="true" aria-labelledby="voidSaleTitle">
+    <div class="modal" style="max-width:480px;">
+        <button type="button" class="close-x" id="closeVoidSaleModal" aria-label="Close">&times;</button>
+        <h2 id="voidSaleTitle">Void this completed sale?</h2>
+        <p class="modal-sub">This keeps the receipt and audit trail, marks its amount as reversed, and restores the sold quantities to inventory. A GCash refund must still be processed separately.</p>
+        <form id="voidSaleForm" method="POST" action="">
+            @csrf
+            <input type="hidden" name="return_to" value="pos">
+            <div class="form-group">
+                <label for="posVoidReason">Reason for void</label>
+                <textarea id="posVoidReason" name="reason" class="form-control" rows="3" minlength="5" maxlength="500" required placeholder="Enter why this sale is being voided"></textarea>
+            </div>
+            <div class="modal-actions">
+                <button type="button" class="btn btn-outline" id="cancelVoidSaleBtn">Keep Sale</button>
+                <button type="submit" class="btn btn-danger-outline">Confirm Void</button>
+            </div>
+        </form>
     </div>
 </div>
 
@@ -171,6 +217,26 @@
 (function () {
     var csrfToken = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
     var checkoutUrl = "{{ route('pos.checkout') }}";
+    var voidSaleUrlTemplate = "{{ route('sales.void', ['sale' => '__SALE_ID__']) }}";
+    var completedSaleId = null;
+    var openingBalanceSet = @json($openingBalance !== null);
+    var initialBalanceModal = document.getElementById('initialBalanceModal');
+
+    function closeInitialBalanceModal() {
+        if (openingBalanceSet) initialBalanceModal.classList.remove('open');
+    }
+
+    document.getElementById('openInitialBalanceModal').addEventListener('click', function () {
+        initialBalanceModal.classList.add('open');
+    });
+    if (openingBalanceSet) {
+        document.getElementById('closeInitialBalanceModal').addEventListener('click', closeInitialBalanceModal);
+        initialBalanceModal.addEventListener('click', function (event) {
+            if (event.target === this) closeInitialBalanceModal();
+        });
+    } else {
+        initialBalanceModal.classList.add('open');
+    }
 
     // Cart: { productId: { id, name, price (cents), qty, stock } }
     var cart = {};
@@ -291,10 +357,11 @@
         } else {
             shortMsg.classList.add('hidden');
         }
-        completeBtn.disabled = total <= 0 || (isCash && tendered < total) || (!isCash && !paymentReference.value.trim());
+        completeBtn.disabled = !openingBalanceSet || total <= 0 || (isCash && tendered < total) || (!isCash && !paymentReference.value.trim());
     }
 
     function addToCart(card) {
+        if (!openingBalanceSet) return;
         var id = card.getAttribute('data-id');
         var stock = parseInt(card.getAttribute('data-stock'), 10);
         if (cart[id]) {
@@ -453,6 +520,7 @@
     });
 
     function showReceipt(data, items, tenderedSnapshot) {
+        completedSaleId = data.sale_id;
         document.getElementById('receiptNo').textContent = data.receipt_no;
         document.getElementById('receiptDate').textContent = data.created_at;
         document.getElementById('receiptCashier').textContent = data.cashier_name;
@@ -485,6 +553,26 @@
         document.getElementById('receiptChange').textContent = peso(data.change || 0);
         document.getElementById('receiptModal').classList.add('open');
     }
+
+    function openVoidSaleModal() {
+        if (!completedSaleId) return;
+        document.getElementById('voidSaleForm').action = voidSaleUrlTemplate.replace('__SALE_ID__', String(completedSaleId));
+        document.getElementById('receiptModal').classList.remove('open');
+        document.getElementById('voidSaleModal').classList.add('open');
+        document.getElementById('posVoidReason').focus();
+    }
+
+    function closeVoidSaleModal() {
+        document.getElementById('voidSaleModal').classList.remove('open');
+        document.getElementById('receiptModal').classList.add('open');
+    }
+
+    document.getElementById('openVoidSaleBtn').addEventListener('click', openVoidSaleModal);
+    document.getElementById('closeVoidSaleModal').addEventListener('click', closeVoidSaleModal);
+    document.getElementById('cancelVoidSaleBtn').addEventListener('click', closeVoidSaleModal);
+    document.getElementById('voidSaleModal').addEventListener('click', function (event) {
+        if (event.target === this) closeVoidSaleModal();
+    });
 
     function closeReceiptModal() {
         document.getElementById('receiptModal').classList.remove('open');

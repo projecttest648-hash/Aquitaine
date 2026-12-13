@@ -17,7 +17,7 @@ return new class extends Migration
             $table->integer('selling_price');
             $table->integer('cost_price');
             $table->integer('stock')->default(0);
-            $table->integer('reorder_point')->default(0);
+            $table->integer('reorder_point')->default(10);
             $table->boolean('archived')->default(false);
             $table->timestamps();
         });

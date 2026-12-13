@@ -33,7 +33,11 @@
                             <span class="pill pill-green">ACTIVE</span>
                         </td>
                         <td>
-                            <button type="button" class="btn btn-danger-outline btn-sm deactivate-button" data-action="{{ route('staff.deactivate', $user) }}" data-name="{{ $user->name }}">Deactivate</button>
+                            @if($user->isCashier())
+                                <button type="button" class="btn btn-danger-outline btn-sm deactivate-button" data-action="{{ route('staff.deactivate', $user) }}" data-name="{{ $user->name }}">Deactivate</button>
+                            @else
+                                <span class="modal-sub">Admin account</span>
+                            @endif
                         </td>
                     </tr>
                 @empty
@@ -113,7 +117,7 @@
     <div class="modal">
         <button type="button" class="close-x" onclick="closeModal('addUserModal')" aria-label="Close">&times;</button>
         <h2 id="addUserTitle">Add User</h2>
-        <p class="modal-sub">Create a new cashier account. Accounts are created by the Administrator only.</p>
+        <p class="modal-sub">Create an administrator or cashier account. Accounts are created by an administrator only.</p>
 
         @if($errors->any())
             <div class="alert-box">
@@ -136,6 +140,14 @@
                 <label for="username">Username *</label>
                 <input type="text" id="username" name="username" class="form-control" value="{{ old('username') }}" required maxlength="100" placeholder="e.g. juandelacruz" autocomplete="off">
                 @error('username')<div class="field-error">{{ $message }}</div>@enderror
+            </div>
+            <div class="form-group">
+                <label for="role">Account Role *</label>
+                <select id="role" name="role" class="form-select" required>
+                    <option value="cashier" {{ old('role', 'cashier') === 'cashier' ? 'selected' : '' }}>Cashier / Staff</option>
+                    <option value="admin" {{ old('role') === 'admin' ? 'selected' : '' }}>Administrator</option>
+                </select>
+                @error('role')<div class="field-error">{{ $message }}</div>@enderror
             </div>
             <div class="form-row">
                 <div class="form-group">

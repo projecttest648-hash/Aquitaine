@@ -42,7 +42,7 @@ class ProductSeeder extends Seeder
             ['danny', 'DRI-0029', '', 'Drinks', 6700, 7000, 1, 10, true],
         ];
 
-        foreach ($rows as [$name, $sku, $barcode, $category, $cost, $price, $stock, $reorder, $archived]) {
+        foreach ($rows as [$name, $sku, $barcode, $category, $cost, $price, $stock, , $archived]) {
             Product::create([
                 'name' => $name,
                 'sku' => $sku,
@@ -52,7 +52,7 @@ class ProductSeeder extends Seeder
                 'unit_price' => $price,
                 'selling_price' => $price,
                 'stock' => $stock,
-                'reorder_point' => $reorder,
+                'reorder_point' => 10,
                 'archived' => $archived,
             ]);
         }

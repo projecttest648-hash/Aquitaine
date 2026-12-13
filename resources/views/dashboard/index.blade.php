@@ -34,7 +34,12 @@
         <div class="card-head">
             <div>
                 <h2>Sales Trend</h2>
+                <div class="muted">{{ $trendMonthStart->format('F Y') }}</div>
             </div>
+            <form method="GET" action="{{ route('dashboard') }}" class="dashboard-month-picker">
+                <label for="dashboardTrendMonth">Month</label>
+                <input type="month" id="dashboardTrendMonth" name="month" value="{{ $trendMonthStart->format('Y-m') }}" max="{{ now('Asia/Manila')->format('Y-m') }}" onchange="this.form.submit()">
+            </form>
         </div>
         <div class="chart-wrap">
             <canvas id="trendChart"></canvas>
@@ -153,6 +158,8 @@
 (function () {
     var trendLabels = @json($trendLabels);
     var trendValues = @json(array_map(function ($v) { return $v / 100; }, $trendValues));
+    var largestTrendValue = Math.max(0, ...trendValues);
+    var trendAxisMax = Math.max(5000, Math.ceil(largestTrendValue / 5000) * 5000);
     new Chart(document.getElementById('trendChart'), {
         type: 'line',
         data: {
@@ -186,13 +193,11 @@
                 y: {
                     beginAtZero: true,
                     min: 0,
-                    max: 15000,
+                    max: trendAxisMax,
                     ticks: {
-                        stepSize: 5000,
+                        stepSize: 1000,
                         callback: function (v) {
-                            return [1000, 5000, 10000, 15000].indexOf(Number(v)) !== -1
-                                ? '₱' + (Number(v) / 1000) + 'k'
-                                : '';
+                            return '₱' + (Number(v) / 1000) + 'k';
                         }
                     },
                     grid: { color: '#eef2f2' }

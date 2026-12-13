@@ -2,10 +2,15 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\StoreCashierOpeningBalanceRequest;
+use App\Models\AuditLog;
+use App\Models\CashierOpeningBalance;
 use App\Models\Category;
 use App\Models\Product;
 use App\Models\Sale;
 use App\Models\StockMovement;
+use Carbon\Carbon;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -16,13 +21,70 @@ class PosController extends Controller
     public function index()
     {
         $products = Product::active()->with('category')->orderBy('name')->get();
-        $categories = Category::orderBy('name')->get();
+        $categories = Category::active()->orderBy('name')->get();
+        $openingBalance = CashierOpeningBalance::query()
+            ->where('user_id', Auth::id())
+            ->whereDate('business_date', Carbon::today(config('app.timezone'))->toDateString())
+            ->first();
 
-        return view('pos.index', compact('products', 'categories'));
+        return view('pos.index', compact('products', 'categories', 'openingBalance'));
+    }
+
+    public function storeInitialBalance(StoreCashierOpeningBalanceRequest $request): RedirectResponse
+    {
+        $user = $request->user();
+        $businessDate = Carbon::today(config('app.timezone'))->toDateString();
+        $amountInCents = (int) round((float) $request->validated('initial_balance') * 100);
+
+        [$wasCreated, $previousAmount] = DB::transaction(function () use ($user, $businessDate, $amountInCents): array {
+            $openingBalance = CashierOpeningBalance::query()->firstOrCreate(
+                ['user_id' => $user->id, 'business_date' => $businessDate],
+                ['cashier_name' => $user->name, 'opening_balance' => $amountInCents],
+            );
+            $wasCreated = $openingBalance->wasRecentlyCreated;
+            $previousAmount = (int) $openingBalance->opening_balance;
+            $openingBalance->update([
+                'cashier_name' => $user->name,
+                'opening_balance' => $amountInCents,
+            ]);
+
+            AuditLog::create([
+                'user_id' => $user->id,
+                'name' => $user->name,
+                'role' => $user->role,
+                'action' => $wasCreated ? 'Recorded initial cash balance' : 'Updated initial cash balance',
+                'details' => $wasCreated
+                    ? 'Initial cash balance: '.format_peso($amountInCents).' · Business date: '.Carbon::parse($businessDate)->format('M d, Y')
+                    : 'Initial cash balance replaced: '.format_peso($previousAmount).' → '.format_peso($amountInCents).' · Business date: '.Carbon::parse($businessDate)->format('M d, Y'),
+            ]);
+
+            return [$wasCreated, $previousAmount];
+        });
+
+        $message = $wasCreated
+            ? 'Initial cash balance recorded. You can now process sales.'
+            : 'Today’s initial cash balance was replaced from '.format_peso($previousAmount).' to '.format_peso($amountInCents).'.';
+
+        return redirect()->route('pos.index')->with('success', $message);
     }
 
     public function checkout(Request $request)
     {
+        $user = $request->user();
+        $businessDate = Carbon::today(config('app.timezone'))->toDateString();
+        $hasOpeningBalance = CashierOpeningBalance::query()
+            ->where('user_id', $user->id)
+            ->whereDate('business_date', $businessDate)
+            ->exists();
+
+        if (! $hasOpeningBalance) {
+            return response()->json([
+                'ok' => false,
+                'message' => 'Add today’s initial cash balance before completing a sale.',
+                'requires_initial_balance' => true,
+            ], 422);
+        }
+
         $validated = $request->validate([
             'items' => ['required', 'array', 'min:1'],
             'items.*.product_id' => ['required', 'integer'],
@@ -84,7 +146,7 @@ class PosController extends Controller
                     'product_name' => $product->name,
                     'quantity' => $qty,
                     'unit_price' => (int) $product->selling_price,
-                    'cost_price' => (int) $product->cost_price,
+                    'cost_price' => (int) $product->unit_price,
                     'line_total' => $lineTotal,
                 ]);
                 $itemCount += $qty;
@@ -104,6 +166,25 @@ class PosController extends Controller
                     'user_id' => $user ? $user->id : null,
                 ]);
             }
+
+            $processedItems = collect($products)
+                ->map(fn (array $item): string => $item[0]->name.' × '.$item[1].' @ '.format_peso((int) $item[0]->selling_price))
+                ->implode(', ');
+            $saleDetails = 'Receipt: '.$sale->receipt_no.' · Items: '.$processedItems
+                .' · Payment: '.$sale->payment_method
+                .($sale->payment_reference ? ' · GCash Reference: '.$sale->payment_reference : '')
+                .' · Subtotal: '.format_peso($sale->subtotal)
+                .($sale->discount_amount > 0 ? ' · Discount ('.$sale->discount_type.'): '.format_peso($sale->discount_amount) : '')
+                .' · Total: '.format_peso($sale->total)
+                .' · Amount Paid: '.format_peso($sale->amount_tendered)
+                .' · Change: '.format_peso($sale->change_given);
+            AuditLog::create([
+                'user_id' => $user?->id,
+                'name' => $user?->name ?? 'Unknown',
+                'role' => $user?->role ?? 'system',
+                'action' => 'Completed sale',
+                'details' => $saleDetails,
+            ]);
 
             return $sale;
         });
@@ -141,7 +222,7 @@ class PosController extends Controller
                 'reorder_point' => $product->reorder_point,
             ])->values(),
             'purchased_low_stock' => $purchasedLowStock,
-            'purchase_count' => Sale::count(),
+            'purchase_count' => Sale::whereNull('voided_at')->count(),
             'purchase_notification' => [
                 'receipt_no' => $sale->receipt_no,
                 'cashier_name' => $sale->cashier_name,

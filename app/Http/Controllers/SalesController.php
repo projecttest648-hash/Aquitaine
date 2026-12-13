@@ -14,11 +14,13 @@ class SalesController extends Controller
             'search' => ['nullable', 'string', 'max:255'],
             'from' => ['nullable', 'date_format:Y-m-d'],
             'to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:from'],
+            'status' => ['nullable', 'in:all,active,voided'],
         ]);
 
         $search = $filters['search'] ?? null;
         $from = $filters['from'] ?? null;
         $to = $filters['to'] ?? null;
+        $status = $filters['status'] ?? 'all';
         $timezone = config('app.timezone');
 
         $salesQuery = Sale::query()
@@ -36,9 +38,11 @@ class SalesController extends Controller
             })
             ->when($to, function ($q) use ($to, $timezone) {
                 $q->where('created_at', '<', Carbon::createFromFormat('!Y-m-d', $to, $timezone)->addDay()->utc());
-            });
+            })
+            ->when($status === 'active', fn ($query) => $query->whereNull('voided_at'))
+            ->when($status === 'voided', fn ($query) => $query->whereNotNull('voided_at'));
 
-        $totalEarnings = (int) (clone $salesQuery)->sum('total');
+        $totalEarnings = (int) (clone $salesQuery)->whereNull('voided_at')->sum('total');
         $sales = $salesQuery
             ->with(['user', 'items.product.category'])
             ->withCount('items')
@@ -46,6 +50,6 @@ class SalesController extends Controller
             ->paginate(10)
             ->withQueryString();
 
-        return view('sales.index', compact('sales', 'search', 'from', 'to', 'totalEarnings'));
+        return view('sales.index', compact('sales', 'search', 'from', 'to', 'status', 'totalEarnings'));
     }
 }

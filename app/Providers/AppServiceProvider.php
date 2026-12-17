@@ -5,6 +5,8 @@ namespace App\Providers;
 use App\Models\AuditLog;
 use App\Models\Product;
 use App\Models\Sale;
+use App\Models\User;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
 
@@ -20,6 +22,8 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        Gate::define('view-store-reports', fn (User $user): bool => $user->canViewStoreReports());
+
         View::composer('layouts.app', function ($view) {
             try {
                 $isCashier = auth()->user()?->isCashier() ?? false;
@@ -35,7 +39,17 @@ class AppServiceProvider extends ServiceProvider
                     ->where('expires_at', '<=', today()->addDays(7)->endOfDay())
                     ->orderBy('expires_at')
                     ->get();
-                $expirationCount = $expiringProducts->count();
+                $expiredProducts = Product::query()
+                    ->with('category')
+                    ->where('archived', true)
+                    ->where('stock', '>', 0)
+                    ->whereNotNull('expires_at')
+                    ->whereDate('expires_at', '<', today()->toDateString())
+                    ->orderByDesc('expires_at')
+                    ->get();
+                $expirationCount = $expiringProducts->count() + $expiredProducts->count();
+                $view->with('expiredProducts', $expiredProducts);
+                $view->with('expirationNotificationCount', $expirationCount);
                 $adminNotifications = collect();
                 $recentPurchases = collect();
 
@@ -53,6 +67,9 @@ class AppServiceProvider extends ServiceProvider
                     $roleNotificationCount = $recentPurchases->count();
                 }
 
+                $view->with('pendingVoidCount', auth()->user()?->isAdmin()
+                    ? Sale::query()->whereNotNull('void_requested_at')->whereNull('voided_at')->count()
+                    : 0);
                 $view->with('lowStockCount', $lowStockCount);
                 $view->with('lowStock', $lowStock);
                 $view->with('expiringProducts', $expiringProducts);

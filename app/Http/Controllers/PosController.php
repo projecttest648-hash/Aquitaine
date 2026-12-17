@@ -189,6 +189,7 @@ class PosController extends Controller
             return $sale;
         });
 
+        abort_unless($request->user()->canViewStoreReports() || (int) $request->user()->id === (int) $sale->user_id, 403);
         $sale->load('items');
         $purchasedProductIds = collect($products)->map(fn (array $item): int => $item[0]->id)->all();
         $lowStockQuery = Product::active()->whereColumn('stock', '<=', 'reorder_point')->orderBy('stock');
@@ -235,8 +236,9 @@ class PosController extends Controller
         ]);
     }
 
-    public function receipt(Sale $sale)
+    public function receipt(Request $request, Sale $sale)
     {
+        abort_unless($request->user()->canViewStoreReports() || (int) $request->user()->id === (int) $sale->user_id, 403);
         $sale->load('items');
 
         return view('pos.receipt', compact('sale'));

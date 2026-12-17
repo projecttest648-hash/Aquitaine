@@ -960,3 +960,15 @@ input[type="password"], input[type="date"], input[type="search"], select, textar
   body.print-receipt-only #receiptModal .close-x,
   body.print-receipt-only #receiptModal .modal-actions { display: none !important; }
 }
+
+.sales-filters {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr));
+    gap: 12px;
+}
+.sales-filters .filter-field { min-width: 0; }
+.sales-filters .filter-field input,
+.sales-filters .filter-field select { width: 100%; }
+.sales-filters .filter-actions { align-self: end; }
+
+.pos-sale-actions { display: grid; gap: 8px; margin-top: 12px; }

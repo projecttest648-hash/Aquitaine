@@ -13,12 +13,12 @@ class DashboardController extends Controller
 {
     public function index(Request $request)
     {
-        $tz = 'Asia/Manila';
+        $tz = config('app.timezone');
         $todayStart = Carbon::today($tz);
         $todayEnd = Carbon::tomorrow($tz);
 
-        $todaySalesQuery = Sale::where('created_at', '>=', $todayStart->copy()->utc())
-            ->where('created_at', '<', $todayEnd->copy()->utc())
+        $todaySalesQuery = Sale::where('created_at', '>=', $todayStart)
+            ->where('created_at', '<', $todayEnd)
             ->whereNull('voided_at');
         $todaySales = (int) $todaySalesQuery->sum('total');
         $todayTransactions = (int) $todaySalesQuery->count();
@@ -37,15 +37,24 @@ class DashboardController extends Controller
 
         $monthStart = Carbon::now($tz)->startOfMonth();
         $nextMonthStart = $monthStart->copy()->addMonth();
-        $monthlySalesQuery = Sale::where('created_at', '>=', $monthStart->copy()->utc())
-            ->where('created_at', '<', $nextMonthStart->copy()->utc())
+        $monthlySalesQuery = Sale::where('created_at', '>=', $monthStart)
+            ->where('created_at', '<', $nextMonthStart)
             ->whereNull('voided_at');
         $monthlyRevenue = (int) $monthlySalesQuery->sum('total');
         $monthlyTransactions = (int) $monthlySalesQuery->count();
 
+        if ($request->expectsJson()) {
+            return response()->json([
+                'todayRevenue' => format_peso($todaySales),
+                'todayTransactions' => number_format($todayTransactions),
+                'monthlyRevenue' => format_peso($monthlyRevenue),
+                'monthlyTransactions' => number_format($monthlyTransactions),
+            ])->header('Cache-Control', 'no-store');
+        }
+
         $todayItems = SaleItem::whereHas('sale', function ($q) use ($todayStart, $todayEnd) {
-            $q->where('created_at', '>=', $todayStart->copy()->utc())
-                ->where('created_at', '<', $todayEnd->copy()->utc())
+            $q->where('created_at', '>=', $todayStart)
+                ->where('created_at', '<', $todayEnd)
                 ->whereNull('voided_at');
         })->with(['product', 'sale'])->get();
 
@@ -88,8 +97,8 @@ class DashboardController extends Controller
         $trendValues = [];
         $trendMonthStart = $trendMonth->copy()->startOfMonth();
         $nextTrendMonthStart = $trendMonthStart->copy()->addMonth();
-        $salesInRange = Sale::where('created_at', '>=', $trendMonthStart->copy()->utc())
-            ->where('created_at', '<', $nextTrendMonthStart->copy()->utc())
+        $salesInRange = Sale::where('created_at', '>=', $trendMonthStart)
+            ->where('created_at', '<', $nextTrendMonthStart)
             ->whereNull('voided_at')
             ->get();
         $byDay = $salesInRange->groupBy(function ($sale) use ($tz) {

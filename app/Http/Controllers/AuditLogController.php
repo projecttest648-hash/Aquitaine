@@ -14,7 +14,7 @@ class AuditLogController extends Controller
     {
         $filters = $request->validate([
             'search' => ['nullable', 'string', 'max:255'],
-            'role' => ['nullable', 'in:admin,cashier'],
+            'role' => ['nullable', 'in:admin,cashier,owner'],
             'action' => ['nullable', 'string', 'max:255'],
             'from' => ['nullable', 'date_format:Y-m-d'],
             'to' => ['nullable', 'date_format:Y-m-d'],
@@ -27,7 +27,7 @@ class AuditLogController extends Controller
         $timezone = config('app.timezone');
         $auditLogs = AuditLog::query()
             ->with('user')
-            ->when(! $request->user()->isAdmin(), fn ($query) => $query->where('user_id', $request->user()->id))
+            ->when(! $request->user()->canViewStoreReports(), fn ($query) => $query->where('user_id', $request->user()->id))
             ->when($filters['search'] ?? null, function ($query, string $search): void {
                 $query->where(function ($query) use ($search): void {
                     $query->where('name', 'like', '%'.$search.'%')
@@ -35,7 +35,7 @@ class AuditLogController extends Controller
                         ->orWhere('details', 'like', '%'.$search.'%');
                 });
             })
-            ->when($request->user()->isAdmin() && ($filters['role'] ?? null), fn ($query) => $query->where('role', $filters['role']))
+            ->when($request->user()->canViewStoreReports() && ($filters['role'] ?? null), fn ($query) => $query->where('role', $filters['role']))
             ->when($filters['action'] ?? null, fn ($query, string $action) => $query->where('action', $action))
             ->when($filters['from'] ?? null, fn ($query, string $from) => $query->where('created_at', '>=', Carbon::createFromFormat('Y-m-d', $from, $timezone)->startOfDay()->utc()))
             ->when($filters['to'] ?? null, fn ($query, string $to) => $query->where('created_at', '<=', Carbon::createFromFormat('Y-m-d', $to, $timezone)->endOfDay()->utc()))
@@ -50,7 +50,7 @@ class AuditLogController extends Controller
         });
 
         $actions = AuditLog::query()
-            ->when(! $request->user()->isAdmin(), fn ($query) => $query->where('user_id', $request->user()->id))
+            ->when(! $request->user()->canViewStoreReports(), fn ($query) => $query->where('user_id', $request->user()->id))
             ->select('action')
             ->distinct()
             ->orderBy('action')

@@ -196,7 +196,7 @@
     <div class="table-wrap">
         @if($type === 'sales')
             <table>
-                <thead><tr><th><input type="checkbox" class="report-select-all" aria-label="Select all rows on this page"></th><th>Date</th><th>Cashier Name</th><th>Payment Method</th><th>GCash Reference</th><th class="num">Items</th><th class="num">Amount Paid</th><th class="num">Change</th><th class="num">Total</th><th>Status / Void Trace</th><th>View</th></tr></thead>
+                <thead><tr><th><input type="checkbox" class="report-select-all" aria-label="Select all rows on this page"></th><th>Date</th><th>Cashier Name</th><th>Payment Method</th><th>GCash Reference</th><th class="num">Items</th><th class="num">Amount Paid</th><th class="num">Total</th><th>Status / Void Trace</th><th>View</th></tr></thead>
                 <tbody>
                     @forelse($rows as $row)
                         <tr>
@@ -207,13 +207,12 @@
                             <td>{{ $row->payment_method === 'GCash' ? ($row->payment_reference ?: '—') : '—' }}</td>
                             <td class="num">{{ number_format($row->items_count) }}</td>
                             <td class="num">{{ format_peso($row->amount_tendered) }}</td>
-                            <td class="num">{{ format_peso($row->change_given) }}</td>
                             <td class="num"><strong>{{ format_peso($row->total) }}</strong></td>
                             <td>@if($row->voided_at)<span class="pill pill-red">VOIDED</span>@else<span class="pill pill-green">COMPLETED</span>@endif</td>
                             <td><a href="{{ route('pos.receipt', $row->id) }}" class="btn btn-outline btn-sm">View</a></td>
                         </tr>
                     @empty
-                        <tr class="empty-row"><td colspan="11">No sales found for these filters.</td></tr>
+                        <tr class="empty-row"><td colspan="10">No sales found for these filters.</td></tr>
                     @endforelse
                 </tbody>
             </table>

@@ -75,7 +75,7 @@
                         @foreach($expiringSoon as $item)
                             <li>
                                 <div><strong>{{ $item->name }}</strong><span>{{ $item->category?->name ?? 'Uncategorized' }} &middot; {{ $item->expires_at->format('M d, Y') }}</span></div>
-                                <span class="login-stock-quantity">{{ $item->expires_at->isPast() ? 'Expired' : 'Expiring' }}</span>
+                                <span class="login-stock-quantity">{{ $item->expires_at->isToday() ? 'Expires today' : 'Expiring' }}</span>
                             </li>
                         @endforeach
                     @endif

@@ -30,7 +30,8 @@ class VoidSaleRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'reason' => ['required', 'string', 'min:5', 'max:500'],
+            'reason' => [Rule::requiredIf(fn () => $this->user()->isCashier()), 'nullable', 'string', 'min:5', 'max:500'],
+            'decision' => [Rule::requiredIf(fn () => $this->user()->isAdmin()), Rule::in(['approve', 'reject'])],
             'return_to' => ['nullable', Rule::in(['pos', 'sales'])],
         ];
     }

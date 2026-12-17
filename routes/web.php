@@ -27,6 +27,7 @@ Route::middleware(['auth', ArchiveExpiredProductsMiddleware::class])->group(func
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
 
     Route::middleware('cashier')->group(function () {
+        Route::get('/cashier/reports', [SalesController::class, 'index'])->name('cashier.reports');
         Route::get('/pos', [PosController::class, 'index'])->name('pos.index');
         Route::post('/pos/initial-balance', [PosController::class, 'storeInitialBalance'])->name('pos.initial-balance');
         Route::post('/pos/checkout', [PosController::class, 'checkout'])->name('pos.checkout');
@@ -38,7 +39,7 @@ Route::middleware(['auth', ArchiveExpiredProductsMiddleware::class])->group(func
     Route::get('/reports/audit-logs', [AuditLogController::class, 'index'])->name('reports.audit-logs');
 
     Route::get('/inventory', [InventoryController::class, 'index'])->name('inventory.index');
-    Route::middleware('admin')->group(function () {
+    Route::middleware('can:view-store-reports')->group(function () {
         Route::get('/reports', [ReportsController::class, 'index'])->name('reports.index');
         Route::get('/reports/export', [ReportsController::class, 'export'])->name('reports.export');
         Route::get('/reports/export/excel', [ReportsController::class, 'exportExcel'])->name('reports.export.excel');

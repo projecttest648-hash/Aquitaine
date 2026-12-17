@@ -76,12 +76,12 @@
     @else
     <table>
         @if($type === 'sales')
-            <thead><tr><th>Receipt</th><th>Date</th><th>Cashier Name</th><th>Payment Method</th><th>GCash Reference</th><th class="num">Items</th><th class="num">Amount Paid</th><th class="num">Change</th><th class="num">Total</th><th>Status</th><th>Void Details</th></tr></thead>
+            <thead><tr><th>Receipt</th><th>Date</th><th>Cashier Name</th><th>Payment Method</th><th>GCash Reference</th><th class="num">Items</th><th class="num">Amount Paid</th><th class="num">Total</th><th>Status</th><th>Void Details</th></tr></thead>
             <tbody>
                 @forelse($rows as $row)
-                    <tr><td>{{ $row->receipt_no }}</td><td>{{ $row->created_at->timezone(config('app.timezone'))->format('M d, Y') }}</td><td>{{ $row->cashier_name }}</td><td>{{ $row->payment_method }}</td><td>{{ $row->payment_method === 'GCash' ? ($row->payment_reference ?: '—') : '—' }}</td><td class="num">{{ number_format($row->items_count) }}</td><td class="num">{{ format_peso($row->amount_tendered) }}</td><td class="num">{{ format_peso($row->change_given) }}</td><td class="num">{{ format_peso($row->total) }}</td><td>{{ $row->voided_at ? 'VOIDED' : 'COMPLETED' }}</td><td>{{ $row->voided_at ? ($row->voided_at->timezone(config('app.timezone'))->format('M d, Y H:i').' · '.$row->voided_by_name.' · '.$row->void_reason) : '—' }}</td></tr>
+                    <tr><td>{{ $row->receipt_no }}</td><td>{{ $row->created_at->timezone(config('app.timezone'))->format('M d, Y') }}</td><td>{{ $row->cashier_name }}</td><td>{{ $row->payment_method }}</td><td>{{ $row->payment_method === 'GCash' ? ($row->payment_reference ?: '—') : '—' }}</td><td class="num">{{ number_format($row->items_count) }}</td><td class="num">{{ format_peso($row->amount_tendered) }}</td><td class="num">{{ format_peso($row->total) }}</td><td>{{ $row->voided_at ? 'VOIDED' : 'COMPLETED' }}</td><td>{{ $row->voided_at ? ($row->voided_at->timezone(config('app.timezone'))->format('M d, Y H:i').' · '.$row->voided_by_name.' · '.$row->void_reason) : '—' }}</td></tr>
                 @empty
-                    <tr class="empty-row"><td colspan="11">No sales found.</td></tr>
+                    <tr class="empty-row"><td colspan="10">No sales found.</td></tr>
                 @endforelse
             </tbody>
         @elseif($type === 'products')

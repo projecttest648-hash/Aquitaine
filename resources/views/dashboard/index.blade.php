@@ -8,22 +8,22 @@
 <div class="grid mb-4">
     <div class="card stat-card col-3">
         <div class="stat-label">Today Revenue</div>
-        <div class="stat-value">{{ format_peso($todaySales) }}</div>
+        <div class="stat-value" data-dashboard-stat="todayRevenue">{{ format_peso($todaySales) }}</div>
         <div class="stat-sub">Resets every day</div>
     </div>
     <div class="card stat-card col-3">
         <div class="stat-label">Today Transactions</div>
-        <div class="stat-value">{{ number_format($todayTransactions) }}</div>
+        <div class="stat-value" data-dashboard-stat="todayTransactions">{{ number_format($todayTransactions) }}</div>
         <div class="stat-sub">Resets every day</div>
     </div>
     <div class="card stat-card col-3">
         <div class="stat-label">Monthly Revenue</div>
-        <div class="stat-value">{{ format_peso($monthlyRevenue) }}</div>
+        <div class="stat-value" data-dashboard-stat="monthlyRevenue">{{ format_peso($monthlyRevenue) }}</div>
         <div class="stat-sub">Resets every month</div>
     </div>
     <div class="card stat-card col-3">
         <div class="stat-label">Monthly Transactions</div>
-        <div class="stat-value">{{ number_format($monthlyTransactions) }}</div>
+        <div class="stat-value" data-dashboard-stat="monthlyTransactions">{{ number_format($monthlyTransactions) }}</div>
         <div class="stat-sub">Resets every month</div>
     </div>
 </div>
@@ -153,6 +153,30 @@
 @endsection
 
 @push('scripts')
+<script>
+    async function refreshDashboardStats() {
+        if (document.hidden) return;
+
+        try {
+            const response = await fetch(@js(route('dashboard', [], false)), {
+                headers: { Accept: 'application/json' },
+                cache: 'no-store',
+            });
+            if (!response.ok || response.redirected) return;
+
+            const stats = await response.json();
+            document.querySelectorAll('[data-dashboard-stat]').forEach((card) => {
+                const value = stats[card.dataset.dashboardStat];
+                if (typeof value === 'string') card.textContent = value;
+            });
+        } catch {
+            // Keep the previous totals and retry on the next refresh.
+        }
+    }
+
+    window.setInterval(refreshDashboardStats, 15000);
+    document.addEventListener('visibilitychange', refreshDashboardStats);
+</script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <script>
 (function () {

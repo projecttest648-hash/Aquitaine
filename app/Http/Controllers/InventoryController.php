@@ -21,7 +21,7 @@ class InventoryController extends Controller
         if (! in_array($tab, ['active', 'archived'], true)) {
             $tab = 'active';
         }
-        if (! $isAdmin) {
+        if (! $request->user()->canViewStoreReports()) {
             $tab = 'active';
         }
 
@@ -103,9 +103,13 @@ class InventoryController extends Controller
             'unit_price' => ['required', 'numeric', 'min:0'],
             'price' => ['required', 'numeric', 'min:0', 'gte:unit_price'],
             'stock' => ['required', 'integer', 'min:0'],
-            'expires_at' => ['nullable', 'date_format:Y-m-d'],
+            'reorder_point' => ['required', 'integer', 'min:0', 'max:2147483647'],
+            'no_expiration_date' => ['sometimes', 'accepted'],
+            'expires_at' => ['required_unless:no_expiration_date,1', 'nullable', 'date_format:Y-m-d', 'after_or_equal:today'],
         ], [
             'price.gte' => 'Selling Price cannot be lower than Unit Price.',
+            'expires_at.required_unless' => 'Enter an expiration date or select No expiration date.',
+            'expires_at.after_or_equal' => 'Expiration date must be today or later.',
         ]);
 
         if ($validator->fails()) {
@@ -120,9 +124,8 @@ class InventoryController extends Controller
         $validated['unit_price'] = (int) round((float) $validated['unit_price'] * 100);
         $validated['selling_price'] = (int) round((float) $validated['price'] * 100);
         $validated['cost_price'] = $validated['unit_price'];
-        $validated['reorder_point'] = 10;
-        $validated['expires_at'] = $validated['expires_at'] ?? null;
-        unset($validated['price']);
+        $validated['expires_at'] = $request->boolean('no_expiration_date') ? null : $validated['expires_at'];
+        unset($validated['price'], $validated['no_expiration_date']);
 
         if (empty($validated['sku'])) {
             $category = Category::find($validated['category_id']);
@@ -167,9 +170,13 @@ class InventoryController extends Controller
         $validator = Validator::make($request->all(), [
             'unit_price' => ['required', 'numeric', 'min:0'],
             'price' => ['required', 'numeric', 'min:0', 'gte:unit_price'],
-            'expires_at' => ['nullable', 'date_format:Y-m-d'],
+            'reorder_point' => ['required', 'integer', 'min:0', 'max:2147483647'],
+            'no_expiration_date' => ['sometimes', 'accepted'],
+            'expires_at' => ['required_unless:no_expiration_date,1', 'nullable', 'date_format:Y-m-d', 'after_or_equal:today'],
         ], [
             'price.gte' => 'Selling Price cannot be lower than Unit Price.',
+            'expires_at.required_unless' => 'Enter an expiration date or select No expiration date.',
+            'expires_at.after_or_equal' => 'Expiration date must be today or later.',
         ]);
 
         if ($validator->fails()) {
@@ -181,31 +188,32 @@ class InventoryController extends Controller
         }
 
         $validated = $validator->validated();
+        $oldReorderPoint = (int) $product->reorder_point;
         $oldUnitPrice = (int) $product->unit_price;
         $oldSellingPrice = (int) $product->selling_price;
         $oldExpirationDate = $product->expires_at?->format('Y-m-d');
         $newUnitPrice = (int) round((float) $validated['unit_price'] * 100);
         $newSellingPrice = (int) round((float) $validated['price'] * 100);
-        $newExpirationDate = array_key_exists('expires_at', $validated)
-            ? ($validated['expires_at'] ? $validated['expires_at'].' 00:00:00' : null)
-            : $product->expires_at;
+        $newExpirationDate = $request->boolean('no_expiration_date') ? null : $validated['expires_at'];
         $product->update([
             'unit_price' => $newUnitPrice,
             'cost_price' => $newUnitPrice,
             'selling_price' => $newSellingPrice,
-            ...array_key_exists('expires_at', $validated) ? ['expires_at' => $newExpirationDate] : [],
+            'reorder_point' => $validated['reorder_point'],
+            'expires_at' => $newExpirationDate,
         ]);
 
         $updatedDetails = [];
+        if ($oldReorderPoint !== (int) $validated['reorder_point']) {
+            $updatedDetails[] = 'Reorder Point: '.$oldReorderPoint.' → '.$validated['reorder_point'];
+        }
         if ($oldUnitPrice !== $newUnitPrice || $oldSellingPrice !== $newSellingPrice) {
             $updatedDetails[] = 'Unit Price: '.format_peso($oldUnitPrice).' → '.format_peso($newUnitPrice);
             $updatedDetails[] = 'Selling Price: '.format_peso($oldSellingPrice).' → '.format_peso($newSellingPrice);
         }
-        $newExpirationDateString = $newExpirationDate instanceof \DateTimeInterface
-            ? $newExpirationDate->format('Y-m-d')
-            : ($newExpirationDate ? substr((string) $newExpirationDate, 0, 10) : null);
-        if ($oldExpirationDate !== $newExpirationDateString) {
-            $updatedDetails[] = 'Expiration Date: '.($oldExpirationDate ?? 'None').' → '.($newExpirationDateString ?? 'None');
+
+        if ($oldExpirationDate !== $newExpirationDate) {
+            $updatedDetails[] = 'Expiration Date: '.($oldExpirationDate ?? 'None').' → '.($newExpirationDate ?? 'None');
         }
         if ($updatedDetails !== []) {
             $pricesChanged = $oldUnitPrice !== $newUnitPrice || $oldSellingPrice !== $newSellingPrice;

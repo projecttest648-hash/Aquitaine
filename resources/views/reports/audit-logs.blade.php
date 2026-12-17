@@ -6,7 +6,7 @@
 @section('content')
 <div class="page-head">
     <div class="tabs">
-        @if(auth()->user()?->isAdmin())
+        @if(auth()->user()?->canViewStoreReports())
             <a href="{{ route('reports.index') }}" class="tab">Reports</a>
         @endif
         <a href="{{ route('reports.audit-logs') }}" class="tab active" aria-current="page">Audit Logs</a>
@@ -19,12 +19,12 @@
             <label for="auditSearch">Search</label>
             <input type="search" id="auditSearch" name="search" class="form-control" value="{{ $filters['search'] ?? '' }}" placeholder="Person, action, item, amount...">
         </div>
-        @if(auth()->user()?->isAdmin())
+        @if(auth()->user()?->canViewStoreReports())
             <div class="filter-field" style="flex:0 1 160px;">
                 <label for="auditRole">Role</label>
                 <select id="auditRole" name="role" class="form-select">
                     <option value="">All roles</option>
-                    @foreach(['admin' => 'Admin', 'cashier' => 'Cashier'] as $value => $label)
+                    @foreach(['admin' => 'Admin', 'cashier' => 'Cashier', 'owner' => 'Store Owner'] as $value => $label)
                         <option value="{{ $value }}" {{ ($filters['role'] ?? '') === $value ? 'selected' : '' }}>{{ $label }}</option>
                     @endforeach
                 </select>
@@ -66,7 +66,7 @@
                     <tr>
                         <td style="white-space:nowrap">{{ $log->created_at->timezone(config('app.timezone'))->format('M d, Y · h:i A') }}</td>
                         <td>{{ $log->name }}</td>
-                        <td><span class="pill {{ $log->role === 'admin' ? 'pill-green' : ($log->role === 'system' ? 'pill-amber' : 'pill-blue') }}">{{ ucfirst($log->role) }}</span></td>
+                        <td><span class="pill {{ $log->role === 'admin' ? 'pill-green' : ($log->role === 'system' ? 'pill-amber' : 'pill-blue') }}">{{ $log->role === 'owner' ? 'Store Owner' : ucfirst($log->role) }}</span></td>
                         <td><strong>{{ $log->action }}</strong></td>
                         <td class="audit-processed-details">
                             @forelse($log->processed_detail_parts as $detail)

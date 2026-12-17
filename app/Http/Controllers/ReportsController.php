@@ -425,7 +425,7 @@ class ReportsController extends Controller
             'stock' => ['Product', 'Product ID', 'Category', 'Selling Price (centavos)', 'Stock', 'Reorder Point', 'Status'],
             'income' => ['Period', 'Transactions', 'Items Sold', 'Revenue (centavos)', 'Profit (centavos)'],
             'inventory' => ['Product', 'Product ID', 'Category', 'Unit Price (centavos)', 'Selling Price (centavos)', 'Units Sold', 'Current Stock', 'Status', 'Stock Value (centavos)'],
-            default => ['Receipt No', 'Date', 'Cashier Name', 'Payment Method', 'Payment Reference', 'Items', 'Amount Paid (centavos)', 'Change (centavos)', 'Total (centavos)', 'Status', 'Voided At', 'Void Reason', 'Voided By'],
+            default => ['Receipt No', 'Date', 'Cashier Name', 'Payment Method', 'Payment Reference', 'Items', 'Amount Paid (centavos)', 'Total (centavos)', 'Status', 'Voided At', 'Void Reason', 'Voided By'],
         };
     }
 
@@ -436,7 +436,7 @@ class ReportsController extends Controller
             'stock' => [$row->name, $row->sku, $row->category?->name, $row->selling_price, $row->stock, $row->reorder_point, $row->stock <= 0 ? 'Out of Stock' : 'Low Stock'],
             'income' => [$row->date, $row->transactions, $row->items, $row->sales, $row->profit],
             'inventory' => [$row->name, $row->sku, $row->category?->name, $row->unit_price, $row->selling_price, $row->units_sold, $row->stock, $row->stock <= 0 ? 'Out of Stock' : ($row->stock <= $row->reorder_point ? 'Low Stock' : 'In Stock'), $row->stock_value],
-            default => [$row->receipt_no, $row->created_at->copy()->setTimezone(config('app.timezone'))->format('Y-m-d'), $row->cashier_name, $row->payment_method, $row->payment_reference, $row->items_count, $row->amount_tendered, $row->change_given, $row->total, $row->voided_at ? 'VOIDED' : 'COMPLETED', $row->voided_at?->timezone(config('app.timezone'))->format('Y-m-d H:i:s'), $row->void_reason, $row->voided_by_name],
+            default => [$row->receipt_no, $row->created_at->copy()->setTimezone(config('app.timezone'))->format('Y-m-d'), $row->cashier_name, $row->payment_method, $row->payment_reference, $row->items_count, $row->amount_tendered, $row->total, $row->voided_at ? 'VOIDED' : 'COMPLETED', $row->voided_at?->timezone(config('app.timezone'))->format('Y-m-d H:i:s'), $row->void_reason, $row->voided_by_name],
         };
     }
 

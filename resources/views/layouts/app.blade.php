@@ -41,6 +41,9 @@
             <a href="{{ route('sales.index') }}" class="nav-link {{ request()->routeIs('sales.*') ? 'active' : '' }}" @if(request()->routeIs('sales.*')) aria-current="page" @endif>
                 <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M14 8H8"/><path d="M16 12H8"/><path d="M13 16H8"/></svg></span>
                 <span>Sales History</span>
+                @if(($pendingVoidCount ?? 0) > 0)
+                    <span class="pill pill-amber" title="Pending void requests">{{ $pendingVoidCount }}</span>
+                @endif
             </a>
             <a href="{{ route('inventory.index') }}" class="nav-link {{ request()->routeIs('inventory.*') ? 'active' : '' }}" @if(request()->routeIs('inventory.*')) aria-current="page" @endif>
                 <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z"/><path d="M12 22V12"/><path d="m3.3 7 7.703 4.734a2 2 0 0 0 1.994 0L20.7 7"/><path d="m7.5 4.27 9 5.15"/></svg></span>
@@ -50,12 +53,11 @@
                 <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v16h18V5a2 2 0 0 0-2-2h-3"/><path d="M8 3a2 2 0 0 0 2 2h4a2 2 0 0 0 2-2 2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2Z"/><path d="M7 11h10M7 15h10M7 19h6"/></svg></span>
                 <span>Audit Logs</span>
             </a>
-            @if(auth()->user() && auth()->user()->isAdmin())
-                <a href="{{ route('reports.index') }}" class="nav-link {{ request()->routeIs('reports.index') ? 'active' : '' }}" @if(request()->routeIs('reports.index')) aria-current="page" @endif>
+            @php $reportRoute = auth()->user()->canViewStoreReports() ? 'reports.index' : 'cashier.reports'; @endphp
+            <a href="{{ route($reportRoute) }}" class="nav-link {{ request()->routeIs($reportRoute) ? 'active' : '' }}" @if(request()->routeIs($reportRoute)) aria-current="page" @endif>
                     <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg></span>
                     <span>Reports</span>
                 </a>
-            @endif
 
             @if(auth()->user() && auth()->user()->isAdmin())
                 <div class="nav-section">System</div>
@@ -108,11 +110,7 @@
                                     <li>
                                         <strong>{{ $item->name }}</strong><br>
                                         <span>{{ $item->category?->name ?? 'Uncategorized' }} &middot;
-                                            @if($item->expires_at->isPast())
-                                                <span style="color:#b42318;font-weight:700">Expired</span>
-                                            @else
-                                                Expires {{ $item->expires_at->format('M d, Y') }}
-                                            @endif
+                                            Expires {{ $item->expires_at->format('M d, Y') }}
                                         </span>
                                     </li>
                                 @empty
@@ -120,6 +118,19 @@
                                 @endforelse
                             </ul>
                         </section>
+                        @if(($expiredProducts ?? collect())->isNotEmpty())
+                            <section class="bell-section">
+                                <h3>Expired Stock</h3>
+                                <ul>
+                                    @foreach($expiredProducts as $item)
+                                        <li>
+                                            <strong>{{ $item->name }}</strong> <span class="pill pill-red">EXPIRED</span><br>
+                                            <span>{{ $item->category?->name ?? 'Uncategorized' }} · Expired {{ $item->expires_at->format('M d, Y') }} · {{ number_format($item->stock) }} in archive</span>
+                                        </li>
+                                    @endforeach
+                                </ul>
+                            </section>
+                        @endif
                         @if(($notificationMode ?? '') === 'admin_activity')
                             <section class="bell-section">
                                 <h3>Admin Updates</h3>
@@ -160,7 +171,7 @@
                 <div class="user-chip">
                     <div class="user-meta">
                         <span class="user-name">{{ auth()->user()->name ?? '' }}</span>
-                        <span class="user-role">{{ auth()->user() && auth()->user()->isAdmin() ? 'Administrator' : 'Cashier' }}</span>
+                        <span class="user-role">{{ auth()->user()->roleLabel() }}</span>
                     </div>
                     <button type="button" class="avatar-btn" id="avatarBtn" aria-label="Open user menu" aria-haspopup="true" aria-expanded="false">
                         <span class="user-avatar">{{ strtoupper(substr(auth()->user()->name ?? 'U', 0, 1)) }}</span>
@@ -169,7 +180,7 @@
                 <div class="user-dropdown" id="userDropdown" role="menu" aria-label="User menu">
                     <div class="user-dropdown-head">
                         <span class="user-name">{{ auth()->user()->name ?? '' }}</span>
-                        <span class="user-role">{{ auth()->user() && auth()->user()->isAdmin() ? 'Administrator' : 'Cashier' }}</span>
+                        <span class="user-role">{{ auth()->user()->roleLabel() }}</span>
                     </div>
                     <form method="POST" action="{{ route('logout') }}" style="margin:0;">
                         @csrf
@@ -270,7 +281,7 @@ function updateLowStockNotifications(data) {
 
     if (!dropdown || !bellBtn) return;
 
-    var totalCount = (data.low_stock_count || 0) + (data.purchase_count || 0);
+    var totalCount = (data.low_stock_count || 0) + (data.purchase_count || 0) + @json($expirationNotificationCount ?? 0);
     if (totalCount > 0) {
         if (!badge) {
             badge = document.createElement('span');

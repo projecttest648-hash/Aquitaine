@@ -112,8 +112,10 @@
             <p class="muted small">Confirm the payment in GCash before completing this sale.</p>
         </div>
 
-        <button type="button" class="btn btn-primary btn-block mt-3" id="completeSaleBtn" disabled>Complete Sale</button>
-        <button type="button" class="btn btn-outline btn-block mt-2" id="clearSaleBtn">Clear Sale</button>
+        <div class="pos-sale-actions">
+            <button type="button" class="btn btn-primary btn-block" id="completeSaleBtn" disabled>Complete Sale</button>
+            <button type="button" class="btn btn-outline btn-block" id="clearSaleBtn">Clear Sale</button>
+        </div>
     </div>
 </div>
 
@@ -183,7 +185,7 @@
             <p class="receipt-thanks">THANK YOU!</p>
         </div>
         <div class="modal-actions">
-            <button type="button" class="btn btn-danger-outline" id="openVoidSaleBtn">Void Sale</button>
+            <button type="button" class="btn btn-danger-outline" id="openVoidSaleBtn">Request Void</button>
             <button type="button" class="btn btn-outline" id="printReceiptBtn">Print Receipt</button>
             <button type="button" class="btn btn-primary" id="backToPosBtn">Back</button>
         </div>
@@ -193,8 +195,8 @@
 <div class="modal-backdrop" id="voidSaleModal" role="dialog" aria-modal="true" aria-labelledby="voidSaleTitle">
     <div class="modal" style="max-width:480px;">
         <button type="button" class="close-x" id="closeVoidSaleModal" aria-label="Close">&times;</button>
-        <h2 id="voidSaleTitle">Void this completed sale?</h2>
-        <p class="modal-sub">This keeps the receipt and audit trail, marks its amount as reversed, and restores the sold quantities to inventory. A GCash refund must still be processed separately.</p>
+        <h2 id="voidSaleTitle">Request a void for this sale?</h2>
+        <p class="modal-sub">An admin must approve the request on the day of the sale.</p>
         <form id="voidSaleForm" method="POST" action="">
             @csrf
             <input type="hidden" name="return_to" value="pos">
@@ -204,7 +206,7 @@
             </div>
             <div class="modal-actions">
                 <button type="button" class="btn btn-outline" id="cancelVoidSaleBtn">Keep Sale</button>
-                <button type="submit" class="btn btn-danger-outline">Confirm Void</button>
+                <button type="submit" class="btn btn-danger-outline">Send Request</button>
             </div>
         </form>
     </div>

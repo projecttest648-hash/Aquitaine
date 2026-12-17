@@ -41,6 +41,25 @@ class User extends Authenticatable
         return $this->role === 'cashier';
     }
 
+    public function isOwner(): bool
+    {
+        return $this->role === 'owner';
+    }
+
+    public function canViewStoreReports(): bool
+    {
+        return $this->isAdmin() || $this->isOwner();
+    }
+
+    public function roleLabel(): string
+    {
+        return match ($this->role) {
+            'owner' => 'Store Owner',
+            'admin' => 'Administrator',
+            default => 'Cashier',
+        };
+    }
+
     public function sales()
     {
         return $this->hasMany(Sale::class);

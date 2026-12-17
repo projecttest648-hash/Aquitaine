@@ -9,6 +9,11 @@
         <a href="{{ route('inventory.index', ['tab' => 'active']) }}" class="tab {{ $tab === 'active' ? 'active' : '' }}">
             Product <span class="count">{{ $activeCount }}</span>
         </a>
+        @if(auth()->user()->isOwner())
+            <a href="{{ route('inventory.index', ['tab' => 'archived']) }}" class="tab {{ $tab === 'archived' ? 'active' : '' }}">
+                Product Archive <span class="count">{{ $archivedCount }}</span>
+            </a>
+        @endif
     </div>
 
     @if(auth()->user()?->isAdmin())
@@ -93,7 +98,11 @@
                         <td class="num">{{ format_peso($product->selling_price) }}</td>
                         <td class="num">{{ number_format($product->stock) }}</td>
                         <td>
-                            @if($product->stock <= 0)
+                            @if($tab === 'archived' && $product->expires_at && $product->expires_at->toDateString() < today()->toDateString())
+                                <span class="pill pill-red">EXPIRED</span>
+                            @elseif($tab === 'archived')
+                                <span class="pill pill-amber">ARCHIVED</span>
+                            @elseif($product->stock <= 0)
                                 <span class="pill pill-red">OUT OF STOCK</span>
                             @elseif($product->stock <= $product->reorder_point)
                                 <span class="pill pill-amber">LOW STOCK</span>
@@ -317,8 +326,17 @@
                 <input type="number" id="add_stock" name="stock" class="form-control" value="{{ old('form_context') === 'add' ? old('stock', 0) : 0 }}" required min="0" step="1">
             </div>
             <div class="form-group">
-                <label for="add_expires_at">Expiration Date (optional)</label>
-                <input type="date" id="add_expires_at" name="expires_at" class="form-control" value="{{ old('form_context') === 'add' ? old('expires_at') : '' }}">
+                <label for="add_reorder_point">Reorder Point</label>
+                <input type="number" id="add_reorder_point" name="reorder_point" class="form-control" min="0" max="2147483647" step="1" required value="{{ old('form_context') === 'add' ? old('reorder_point') : '' }}">
+                <div class="hint">Shows a low stock alert at or below this quantity.</div>
+                @if(old('form_context') === 'add')
+                    @error('reorder_point')<div class="field-error">{{ $message }}</div>@enderror
+                @endif
+            </div>
+            <div class="form-group">
+                <label for="add_expires_at">Expiration Date</label>
+                <input type="date" id="add_expires_at" name="expires_at" min="{{ today()->toDateString() }}" required class="form-control" value="{{ old('form_context') === 'add' ? old('expires_at') : '' }}">
+                <label><input type="checkbox" id="add_no_expiration_date" name="no_expiration_date" value="1" @checked(old('form_context') === 'add' && old('no_expiration_date'))> No expiration date</label>
                 <div class="hint">Magno-notify isang linggo bago mag-expire.</div>
                 @if(old('form_context') === 'add')
                     @error('expires_at')<div class="field-error">{{ $message }}</div>@enderror
@@ -348,7 +366,6 @@
             @method('PUT')
             <input type="hidden" name="form_context" value="edit">
             <input type="hidden" name="product_id" id="edit_product_id" value="{{ old('form_context') === 'edit' ? old('product_id') : '' }}">
-            <input type="hidden" name="expires_at_present" value="1">
             <div class="form-group">
                 <label for="edit_product_id_preview">Product ID</label>
                 <input type="text" id="edit_product_id_preview" class="form-control" value="" disabled>
@@ -377,8 +394,17 @@
                 </div>
             </div>
             <div class="form-group">
-                <label for="edit_expires_at">Expiration Date (optional)</label>
-                <input type="date" id="edit_expires_at" name="expires_at" class="form-control" value="{{ old('form_context') === 'edit' ? old('expires_at') : '' }}">
+                <label for="edit_reorder_point">Reorder Point</label>
+                <input type="number" id="edit_reorder_point" name="reorder_point" class="form-control" min="0" max="2147483647" step="1" required value="{{ old('form_context') === 'edit' ? old('reorder_point') : '' }}">
+                <div class="hint">Shows a low stock alert at or below this quantity.</div>
+                @if(old('form_context') === 'edit')
+                    @error('reorder_point')<div class="field-error">{{ $message }}</div>@enderror
+                @endif
+            </div>
+            <div class="form-group">
+                <label for="edit_expires_at">Expiration Date</label>
+                <input type="date" id="edit_expires_at" name="expires_at" min="{{ today()->toDateString() }}" required class="form-control" value="{{ old('form_context') === 'edit' ? old('expires_at') : '' }}">
+                <label><input type="checkbox" id="edit_no_expiration_date" name="no_expiration_date" value="1" @checked(old('form_context') === 'edit' && old('no_expiration_date'))> No expiration date</label>
                 <div class="hint">Magagamit ito para maglagay o mag-update ng expiry ng kasalukuyang produkto.</div>
                 @if(old('form_context') === 'edit')
                     @error('expires_at')<div class="field-error">{{ $message }}</div>@enderror
@@ -423,7 +449,7 @@
                                 <td>
                                     {{ $archivedProduct->expires_at?->format('M d, Y') ?? '—' }}
                                     @if($archivedProduct->expires_at && $archivedProduct->expires_at->toDateString() < today()->toDateString())
-                                        <div class="hint">Expired</div>
+                                        <div><span class="pill pill-red">EXPIRED</span></div>
                                     @endif
                                 </td>
                                 <td class="num">{{ number_format($archivedProduct->stock) }}</td>
@@ -637,9 +663,24 @@ document.querySelectorAll('.modal-backdrop').forEach(function (backdrop) {
     });
 });
 
+function syncExpirationDate(mode) {
+    var checkbox = document.getElementById(mode + '_no_expiration_date');
+    var date = document.getElementById(mode + '_expires_at');
+    date.disabled = checkbox.checked;
+    date.required = !checkbox.checked;
+}
+
+['add', 'edit'].forEach(function (mode) {
+    document.getElementById(mode + '_no_expiration_date').addEventListener('change', function () {
+        syncExpirationDate(mode);
+    });
+    syncExpirationDate(mode);
+});
+
 function openAddProduct() {
     var form = document.getElementById('addProductForm');
     if (form && '{{ old('form_context') }}' !== 'add') form.reset();
+    syncExpirationDate('add');
     syncVolumeUnitButtons();
     updateGeneratedProductId();
     validateSellingPrice(document.getElementById('add_unit_price'), document.getElementById('add_price'));
@@ -719,7 +760,10 @@ function openEditProduct(btn) {
     document.getElementById('edit_product_id_preview').dataset.currentId = d.sku || '';
     document.getElementById('edit_unit_price').value = d.unitPrice || '';
     document.getElementById('edit_price').value = d.price || '';
+    document.getElementById('edit_reorder_point').value = d.reorder;
     document.getElementById('edit_expires_at').value = d.expiresAt || '';
+    document.getElementById('edit_no_expiration_date').checked = !d.expiresAt;
+    syncExpirationDate('edit');
     updateGeneratedEditProductId();
     validateSellingPrice(document.getElementById('edit_unit_price'), document.getElementById('edit_price'));
     openModal('editProductModal');
@@ -792,6 +836,10 @@ if (inventoryFilterForm) {
             var editButton = document.querySelector('[data-id="' + id + '"]');
             if (editButton) {
                 openEditProduct(editButton);
+                document.getElementById('edit_reorder_point').value = @json(old('reorder_point')) ?? editButton.dataset.reorder;
+                document.getElementById('edit_no_expiration_date').checked = Boolean(@json(old('no_expiration_date')));
+                document.getElementById('edit_expires_at').value = @json(old('expires_at')) || '';
+                syncExpirationDate('edit');
                 document.getElementById('edit_price').value = @json(old('price')) || editButton.dataset.price;
                 validateSellingPrice(document.getElementById('edit_unit_price'), document.getElementById('edit_price'));
             }

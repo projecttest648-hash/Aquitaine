@@ -12,7 +12,7 @@ class StaffController extends Controller
 {
     public function index(Request $request)
     {
-        $staff = User::whereIn('role', ['admin', 'cashier'])->where('is_active', true)->orderBy('role')->orderBy('name')->get();
+        $staff = User::whereIn('role', ['admin', 'cashier', 'owner'])->where('is_active', true)->orderBy('role')->orderBy('name')->get();
         $archivedStaff = User::where('role', 'cashier')->where('is_active', false)->orderBy('name')->get();
         $activeCount = User::where('role', 'cashier')->where('is_active', true)->count();
         $deactivatedCount = User::where('role', 'cashier')->where('is_active', false)->count();
@@ -25,7 +25,7 @@ class StaffController extends Controller
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'username' => ['required', 'string', 'max:255', 'regex:/^\S+$/'],
-            'role' => ['required', 'in:admin,cashier'],
+            'role' => ['required', 'in:admin,cashier,owner'],
             'password' => ['required', 'string', 'min:8', 'confirmed'],
         ]);
 
@@ -41,7 +41,7 @@ class StaffController extends Controller
             'is_active' => true,
         ]);
 
-        $accountType = $user->isAdmin() ? 'Admin' : 'Cashier';
+        $accountType = $user->roleLabel();
         $actor = Auth::user();
         AuditLog::create([
             'user_id' => $actor?->id,

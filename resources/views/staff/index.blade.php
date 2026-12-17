@@ -28,7 +28,7 @@
                     <tr>
                         <td><span class="cell-main">{{ $user->name }}</span></td>
                         <td>{{ $user->username }}</td>
-                        <td>{{ $user->isAdmin() ? 'Administrator' : 'Cashier' }}</td>
+                        <td>{{ $user->roleLabel() }}</td>
                         <td>
                             <span class="pill pill-green">ACTIVE</span>
                         </td>
@@ -117,7 +117,7 @@
     <div class="modal">
         <button type="button" class="close-x" onclick="closeModal('addUserModal')" aria-label="Close">&times;</button>
         <h2 id="addUserTitle">Add User</h2>
-        <p class="modal-sub">Create an administrator or cashier account. Accounts are created by an administrator only.</p>
+        <p class="modal-sub">Create an administrator, cashier, or view-only store owner account. Accounts are created by an administrator only.</p>
 
         @if($errors->any())
             <div class="alert-box">
@@ -146,6 +146,7 @@
                 <select id="role" name="role" class="form-select" required>
                     <option value="cashier" {{ old('role', 'cashier') === 'cashier' ? 'selected' : '' }}>Cashier / Staff</option>
                     <option value="admin" {{ old('role') === 'admin' ? 'selected' : '' }}>Administrator</option>
+                    <option value="owner" @selected(old('role') === 'owner')>Store Owner</option>
                 </select>
                 @error('role')<div class="field-error">{{ $message }}</div>@enderror
             </div>

@@ -6,22 +6,36 @@
 @section('content')
 {{-- Summary cards --}}
 <div class="grid mb-4">
-    <div class="card stat-card col-3">
+    <div class="card stat-card {{ $showWeeklyStats ? 'col-4' : 'col-3' }}">
         <div class="stat-label">Today Revenue</div>
         <div class="stat-value" data-dashboard-stat="todayRevenue">{{ format_peso($todaySales) }}</div>
         <div class="stat-sub">Resets every day</div>
     </div>
-    <div class="card stat-card col-3">
-        <div class="stat-label">Today Transactions</div>
-        <div class="stat-value" data-dashboard-stat="todayTransactions">{{ number_format($todayTransactions) }}</div>
-        <div class="stat-sub">Resets every day</div>
-    </div>
-    <div class="card stat-card col-3">
+    @if($showWeeklyStats)
+        <div class="card stat-card col-4">
+            <div class="stat-label">Weekly Revenue</div>
+            <div class="stat-value" data-dashboard-stat="weeklyRevenue">{{ format_peso($weeklyRevenue) }}</div>
+            <div class="stat-sub">Resets every Monday</div>
+        </div>
+    @endif
+    <div class="card stat-card {{ $showWeeklyStats ? 'col-4' : 'col-3' }}">
         <div class="stat-label">Monthly Revenue</div>
         <div class="stat-value" data-dashboard-stat="monthlyRevenue">{{ format_peso($monthlyRevenue) }}</div>
         <div class="stat-sub">Resets every month</div>
     </div>
-    <div class="card stat-card col-3">
+    <div class="card stat-card {{ $showWeeklyStats ? 'col-4' : 'col-3' }}">
+        <div class="stat-label">Today Transactions</div>
+        <div class="stat-value" data-dashboard-stat="todayTransactions">{{ number_format($todayTransactions) }}</div>
+        <div class="stat-sub">Resets every day</div>
+    </div>
+    @if($showWeeklyStats)
+        <div class="card stat-card col-4">
+            <div class="stat-label">Weekly Transactions</div>
+            <div class="stat-value" data-dashboard-stat="weeklyTransactions">{{ number_format($weeklyTransactions) }}</div>
+            <div class="stat-sub">Resets every Monday</div>
+        </div>
+    @endif
+    <div class="card stat-card {{ $showWeeklyStats ? 'col-4' : 'col-3' }}">
         <div class="stat-label">Monthly Transactions</div>
         <div class="stat-value" data-dashboard-stat="monthlyTransactions">{{ number_format($monthlyTransactions) }}</div>
         <div class="stat-sub">Resets every month</div>

@@ -43,10 +43,29 @@ class DashboardController extends Controller
         $monthlyRevenue = (int) $monthlySalesQuery->sum('total');
         $monthlyTransactions = (int) $monthlySalesQuery->count();
 
+        $showWeeklyStats = $request->user()->canViewStoreReports();
+        $weeklyRevenue = 0;
+        $weeklyTransactions = 0;
+        if ($showWeeklyStats) {
+            $weekStart = $todayStart->copy()->startOfWeek(Carbon::MONDAY);
+            $weeklyTotals = Sale::query()
+                ->where('created_at', '>=', $weekStart)
+                ->where('created_at', '<', $weekStart->copy()->addWeek())
+                ->whereNull('voided_at')
+                ->selectRaw('COALESCE(SUM(total), 0) as revenue, COUNT(*) as transactions')
+                ->first();
+            $weeklyRevenue = (int) $weeklyTotals->revenue;
+            $weeklyTransactions = (int) $weeklyTotals->transactions;
+        }
+
         if ($request->expectsJson()) {
             return response()->json([
                 'todayRevenue' => format_peso($todaySales),
                 'todayTransactions' => number_format($todayTransactions),
+                ...($showWeeklyStats ? [
+                    'weeklyRevenue' => format_peso($weeklyRevenue),
+                    'weeklyTransactions' => number_format($weeklyTransactions),
+                ] : []),
                 'monthlyRevenue' => format_peso($monthlyRevenue),
                 'monthlyTransactions' => number_format($monthlyTransactions),
             ])->header('Cache-Control', 'no-store');
@@ -114,7 +133,7 @@ class DashboardController extends Controller
         }
 
         return view('dashboard.index', compact(
-            'todaySales', 'todayTransactions', 'monthlyRevenue', 'monthlyTransactions', 'todayProfit', 'inventoryValue',
+            'todaySales', 'todayTransactions', 'showWeeklyStats', 'weeklyRevenue', 'weeklyTransactions', 'monthlyRevenue', 'monthlyTransactions', 'todayProfit', 'inventoryValue',
             'productCount', 'lowStockCount', 'lowStock', 'bestSellers',
             'recentSales', 'trendLabels', 'trendValues', 'trendMonthStart'
         ));

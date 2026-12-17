@@ -337,7 +337,7 @@
                 <label for="add_expires_at">Expiration Date</label>
                 <input type="date" id="add_expires_at" name="expires_at" min="{{ today()->toDateString() }}" required class="form-control" value="{{ old('form_context') === 'add' ? old('expires_at') : '' }}">
                 <label><input type="checkbox" id="add_no_expiration_date" name="no_expiration_date" value="1" @checked(old('form_context') === 'add' && old('no_expiration_date'))> No expiration date</label>
-                <div class="hint">Magno-notify isang linggo bago mag-expire.</div>
+                <div class="hint">An alert appears one week before the product expires.</div>
                 @if(old('form_context') === 'add')
                     @error('expires_at')<div class="field-error">{{ $message }}</div>@enderror
                 @endif
@@ -405,7 +405,7 @@
                 <label for="edit_expires_at">Expiration Date</label>
                 <input type="date" id="edit_expires_at" name="expires_at" min="{{ today()->toDateString() }}" required class="form-control" value="{{ old('form_context') === 'edit' ? old('expires_at') : '' }}">
                 <label><input type="checkbox" id="edit_no_expiration_date" name="no_expiration_date" value="1" @checked(old('form_context') === 'edit' && old('no_expiration_date'))> No expiration date</label>
-                <div class="hint">Magagamit ito para maglagay o mag-update ng expiry ng kasalukuyang produkto.</div>
+                <div class="hint">Add or update the expiration date for this product.</div>
                 @if(old('form_context') === 'edit')
                     @error('expires_at')<div class="field-error">{{ $message }}</div>@enderror
                 @endif
@@ -549,7 +549,7 @@
             <div class="form-group">
                 <label for="restoreExpiresAt">Expiration Date</label>
                 <input type="date" id="restoreExpiresAt" name="expires_at" class="form-control" value="{{ session('modal') === 'restore' ? old('expires_at') : '' }}">
-                <div class="hint" id="restoreExpirationHint">Kung walang petsang ilalagay, pananatilihin ang kasalukuyang expiry.</div>
+                <div class="hint" id="restoreExpirationHint">Leave this field blank to keep the existing expiration date.</div>
             </div>
             <div class="modal-actions">
                 <button type="button" class="btn btn-outline" onclick="closeModal('restoreProductModal')">Cancel</button>
@@ -577,7 +577,7 @@
                     <input type="number" id="adjustQty" name="stock" class="form-control" required min="0" step="1" placeholder="Enter total stock quantity">
                 </div>
             </div>
-            <div class="hint" style="margin-top:-8px;margin-bottom:14px;">Ilagay ang bagong kabuuang stock. Halimbawa, kung 10 ang current stock at gusto mong maging 15, ilagay ang 15.</div>
+            <div class="hint" style="margin-top:-8px;margin-bottom:14px;">Enter the new total stock. For example, to change the stock from 10 to 15, enter 15.</div>
             <div class="form-group">
                 <label for="adjustNote">Note / Reason</label>
                 <input type="text" id="adjustNote" name="note" class="form-control" placeholder="e.g. Delivery received" maxlength="255">
@@ -782,8 +782,8 @@ function openRestoreProduct(productId, productName, currentStock, expiresAt, isE
     document.getElementById('restoreExpiresAt').value = isExpired ? '' : (expiresAt || '');
     document.getElementById('restoreExpiresAt').required = Boolean(isExpired);
     document.getElementById('restoreExpirationHint').textContent = isExpired
-        ? 'Expired ang produktong ito. Maglagay ng bagong expiration date ngayon o sa hinaharap bago i-restore.'
-        : 'Kung walang petsang ilalagay, pananatilihin ang kasalukuyang expiry.';
+        ? 'This product has expired. Enter an expiration date of today or later to restore it.'
+        : 'Leave this field blank to keep the existing expiration date.';
     document.getElementById('restoreProductForm').action = "{{ route('inventory.restore', ['product' => '__ID__']) }}".replace('__ID__', productId);
     openModal('restoreProductModal');
 }
